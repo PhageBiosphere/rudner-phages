@@ -36,7 +36,7 @@ Genomes belong in the Rudner Lab database and are added through the sequencing t
 
 Browsers cannot draw TIFF. A TIFF chosen for upload is decoded in the browser (`js/vendor/UTIF.js`, MIT, with `js/vendor/pako_inflate.min.js`, MIT and Zlib, for compressed files; both are loaded only when needed) and stored as a JPEG like any other upload. A 16-bit greyscale TIFF is stretched between its darkest and brightest 0.05% of pixels, because a gel usually uses a small part of that range.
 
-A phage record's own image is a web address, usually on PhagesDB, and some are TIFF or PDF. Those are read, converted and shown from memory each time; nothing is stored. The site first reads the address directly. If the other site does not allow that, it asks the edge function `fetch-phage-digest-image` (source in `supabase/functions/`), which only fetches PhagesDB digest pictures recorded on a phage. **That function is not deployed yet**; until it is, an image that cannot be read directly shows a note with a link to the original.
+A phage record's own image is a web address, usually on PhagesDB, and some are TIFF or PDF. Those are read, converted and shown from memory each time; nothing is stored. The site first reads the address directly. If the other site does not allow that, it asks the edge function `fetch-phage-digest-image` (source in `supabase/functions/`), which only fetches PhagesDB digest pictures recorded on a phage. It was deployed to PhageTracker on 2026-11-27 (version 1, sign-in token required); redeploy it from that folder if the source changes. An image that still cannot be read shows a note with a link to the original.
 
 The Phages tab starts sorted by Rudner Lab ID, newest first.
 
