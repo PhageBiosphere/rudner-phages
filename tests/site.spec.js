@@ -797,3 +797,15 @@ test.describe("Figure 2: strips, counts and labels", () => {
   });
 });
 
+test.describe("Phages table: genome column", () => {
+  test("the heading carries the unit and the values are plain numbers", async ({ page }) => {
+    await open(page, "#/");
+    const heads = await page.locator("table.list thead tr").first().locator("th").allInnerTexts();
+    const i = heads.findIndex((h) => h.trim().startsWith("Genome (bp)"));
+    expect(i).toBeGreaterThan(-1);
+    const vals = await cells(page.locator(`table.list tbody tr td:nth-child(${i + 1})`));
+    expect(vals.some((v) => /^\d{1,3}(,\d{3})+$/.test(v))).toBe(true);
+    expect(vals.every((v) => /^\d{1,3}(,\d{3})*$/.test(v) || v === "no sequence")).toBe(true);
+  });
+});
+
