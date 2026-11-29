@@ -823,7 +823,8 @@ test.describe("Preset lists on the digest page", () => {
     const cards = page.locator(".pcard");
     await expect(cards).toHaveCount(2);
     const first = cards.filter({ hasText: "GC-rich" }).first();
-    expect(await first.locator(".planes .pl").allInnerTexts()).toEqual(["Ladder", "Uncut", names.e0, names.e7, names.e4]);
+    expect(await first.locator(".planes .pl").allInnerTexts()).toEqual([names.e0, names.e7, names.e4]);   // enzymes only: no Ladder or Uncut
+    await expect(page.locator(".pintro")).toContainText("The ladder and uncut lanes are added as well.");
     await expect(first).toContainText("3 enzymes");
     // e7 is only in the first list and e1 only in the second: those are the marked ones
     expect(await first.locator(".pl.diff").allInnerTexts()).toEqual([names.e7]);
@@ -835,6 +836,8 @@ test.describe("Preset lists on the digest page", () => {
     await expect(page.locator(".pcard.used")).toContainText("GC-rich 2");
     await expect(page.locator(".pcard.used")).toContainText("in use");
     expect(await page.evaluate(() => [...document.querySelectorAll("table.results thead th .mv")].map((s) => s.childNodes[1].textContent.trim()))).toEqual([names.e0, names.e1, names.e4]);
+    await expect(page.locator(".order")).toContainText("Ladder");          // applying a preset still adds the ladder and uncut lanes
+    await expect(page.locator(".order")).toContainText("Uncut");
   });
 });
 
