@@ -79,7 +79,17 @@ header nav{flex:1;display:flex;gap:16px;margin-left:10px;font-size:13px}
 label.pick{display:flex;align-items:center;gap:6px;margin:0;font-size:13px;color:var(--ink);cursor:pointer;white-space:nowrap}
 label.pick input{display:inline;margin:0}label.pick .n{color:var(--sub)}label.pick .mono{color:var(--sub)}
 .order{display:flex;flex-wrap:wrap;align-items:center;gap:5px;margin:8px 12px}
-.presets{display:flex;flex-wrap:wrap;align-items:center;gap:5px;margin:10px 12px 4px}.presetnew{display:inline-flex;align-items:center;gap:5px;margin-left:10px}
+.presets{margin:10px 12px 8px}.presetnew{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:8px}
+.pintro{margin-bottom:6px}
+.pcards{display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:8px}
+.pcard{border:1px solid var(--line);border-radius:8px;padding:8px 10px;background:#fff}
+.pcard.used{border-color:#137333;background:#f3faf5}
+.pcard .phd{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:6px}
+.pcard .pacts{margin-left:auto;display:inline-flex;align-items:center;gap:5px}
+.planes{display:flex;flex-wrap:wrap;gap:4px}
+.pl{display:inline-block;padding:1px 7px;border:1px solid var(--line);border-radius:10px;font-size:12px;background:#fafbfc;white-space:nowrap}
+.pl.sp{color:var(--sub);font-style:italic}
+.pl.diff{border-color:#e0a800;background:#fff6d6;font-weight:600}
 .presets input[type=text]{display:inline-block;width:190px;margin:0;padding:2px 6px;font-size:12px}
 .ord{display:inline-flex;align-items:center;gap:4px;border:1px solid var(--line);border-radius:6px;padding:2px 4px;font-size:12.5px}.ord.sp{color:var(--sub);background:#fafbfc}
 details.sec>p.tiny{margin-bottom:10px}

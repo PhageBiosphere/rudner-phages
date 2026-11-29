@@ -809,3 +809,32 @@ test.describe("Phages table: genome column", () => {
   });
 });
 
+test.describe("Preset lists on the digest page", () => {
+  test("each preset shows its enzymes, marks what differs, and flags the one in use", async ({ page }) => {
+    await open(page, "#/");
+    await page.addInitScript(() => { window.__DB__.restriction_enzyme_presets.push({ restriction_enzyme_preset_id: "pre2", preset_name: "GC-rich 2", lane_layout: ["L", "U", "e0", "e1", "e4"] }); });
+    await page.reload();
+    await page.evaluate(() => { location.hash = "#/phage/p11"; });
+    await page.locator("[data-replicate]").waitFor({ state: "attached" });
+    await page.evaluate(() => { location.hash = "#/phage/p11/digest/new"; });
+    await page.waitForSelector(".pcards");
+    await page.evaluate(() => { for (const d of document.querySelectorAll("details")) d.open = true; });
+    const names = await db(page, "Object.fromEntries(D.restriction_enzymes.map((z) => [z.restriction_enzyme_id, z.enzyme_name]))");
+    const cards = page.locator(".pcard");
+    await expect(cards).toHaveCount(2);
+    const first = cards.filter({ hasText: "GC-rich" }).first();
+    expect(await first.locator(".planes .pl").allInnerTexts()).toEqual(["Ladder", "Uncut", names.e0, names.e7, names.e4]);
+    await expect(first).toContainText("3 enzymes");
+    // e7 is only in the first list and e1 only in the second: those are the marked ones
+    expect(await first.locator(".pl.diff").allInnerTexts()).toEqual([names.e7]);
+    expect(await cards.nth(1).locator(".pl.diff").allInnerTexts()).toEqual([names.e1]);
+    await expect(page.locator(".pcard.used")).toHaveCount(0);
+    await cards.nth(1).locator("[data-preset]").click();
+    await page.evaluate(() => { for (const d of document.querySelectorAll("details")) d.open = true; });
+    await expect(page.locator(".pcard.used")).toHaveCount(1);
+    await expect(page.locator(".pcard.used")).toContainText("GC-rich 2");
+    await expect(page.locator(".pcard.used")).toContainText("in use");
+    expect(await page.evaluate(() => [...document.querySelectorAll("table.results thead th .mv")].map((s) => s.childNodes[1].textContent.trim()))).toEqual([names.e0, names.e1, names.e4]);
+  });
+});
+
