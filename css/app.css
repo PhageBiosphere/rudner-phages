@@ -201,3 +201,14 @@ table.fig2 tr.hl,table.fig2 tr.hl:hover{background:#fff3c4}
 .f2panel .on{border-color:var(--blue);background:#eaf2ff;font-weight:600}
 .f2panel .lgd{display:flex;flex-direction:column;gap:3px;font-size:12.5px}
 .f2panel .lgd i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px}
+/* the uncut lane's column in the result table */
+table.results th.un,table.results td.un{background:#f6f7f9;border-right:2px solid var(--line)}
+table.results button.call.wide{width:auto;padding:0 7px;font-size:12px;white-space:nowrap}
+table.results th.un .unname{display:block;font-weight:600;padding:3px 0}
+
+/* why the uncut lane shows 2+ bands */
+.unwhy .whyrow{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:8px}
+.unwhy button.why{border:1px solid #d9c77a;background:#fff;border-radius:14px;padding:3px 11px;font-size:12.5px;cursor:pointer}
+.unwhy button.why:hover{background:#fff8dc}
+.unwhy button.why.on{background:#8a5a00;border-color:#8a5a00;color:#fff;font-weight:600}
+.unwhy input.whynote{flex:1 1 240px;min-width:200px;max-width:460px;padding:4px 8px;border:1px solid #d9c77a;border-radius:6px;font-size:12.5px;background:#fff}

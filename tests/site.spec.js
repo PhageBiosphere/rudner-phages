@@ -84,7 +84,7 @@ test.describe("Digest page", () => {
     await page.keyboard.press("3");                       // first enzyme: does not digest
     await page.keyboard.press("ArrowRight");
     await page.keyboard.press("2");                       // third enzyme: partial
-    await page.locator("table.results thead th").nth(1).locator('[data-dir="1"]').click();   // move the first enzyme one place right
+    await page.locator("table.results thead th:not(.un)").nth(1).locator('[data-dir="1"]').click();   // move the first enzyme one place right
     await page.check("[data-chk]");
     await page.click('[data-act="save"]');
     await expect(page.locator(".savebar .msg")).toContainText("Saved");
@@ -158,7 +158,7 @@ test.describe("Digest page", () => {
     const fasta = ">test genome\n" + "ACGT".repeat(300) + "GGATCC" + "ACGT".repeat(300) + "\n";
     await page.setInputFiles("[data-genomeup]", { name: "p08.fasta", mimeType: "text/plain", buffer: Buffer.from(fasta) });
     await expect(page.locator(".card > p.sub").first()).toContainText("Temporary genome uploaded on this site");
-    await expect(page.locator("table.results tbody tr").nth(1).locator("td").first()).toContainText("1 cut");   // BamHI
+    await expect(page.locator("table.results tbody tr").nth(1).locator("td:not(.un)").first()).toContainText("1 cut");   // BamHI
     expect(await page.evaluate(() => [...window.__FILES__.keys()])).toEqual(["genome-fasta/p08.fasta"]);
   });
   test("a lab digest image can be added from the Lab digest panel, as a picture or as a PDF", async ({ page }) => {
@@ -463,7 +463,7 @@ test.describe("Digest page: enzyme list", () => {
     const h0 = await heads();
     expect(h0.length).toBeGreaterThan(2);
     // remove the second enzyme with its ✕
-    await page.locator("table.results thead th").nth(2).locator("button.rm").click();
+    await page.locator("table.results thead th:not(.un)").nth(2).locator("button.rm").click();
     const h1 = await heads();
     expect(h1).toEqual(h0.filter((n) => n !== h0[1]));
     await page.evaluate(() => { for (const d of document.querySelectorAll("details")) d.open = true; });
@@ -540,7 +540,7 @@ test.describe("Genome from the lab database", () => {
     await expect(line).toContainText("Flye + Medaka (pipeline)");
     await expect(line).toContainText("2,406 bp");
     await expect(line).toContainText("circular.");
-    await expect(page.locator("table.results tbody tr").nth(1).locator("td").first()).toContainText("1 cut");   // BamHI
+    await expect(page.locator("table.results tbody tr").nth(1).locator("td:not(.un)").first()).toContainText("1 cut");   // BamHI
     await expect(page.locator("[data-genomeup]")).toHaveCount(0);     // no stopgap upload once the database's copy is in use
     await expect(page.locator('[data-act="topo"]')).toHaveCount(0);
   });
@@ -838,6 +838,65 @@ test.describe("Preset lists on the digest page", () => {
     expect(await page.evaluate(() => [...document.querySelectorAll("table.results thead th .mv")].map((s) => s.childNodes[1].textContent.trim()))).toEqual([names.e0, names.e1, names.e4]);
     await expect(page.locator(".order")).toContainText("Ladder");          // applying a preset still adds the ladder and uncut lanes
     await expect(page.locator(".order")).toContainText("Uncut");
+  });
+});
+
+test.describe("Uncut lane", () => {
+  test("the uncut lane has its own column with 1 band and 2+ bands, and the choice is saved", async ({ page }) => {
+    await open(page, "#/phage/p08/digest/xp08");
+    await page.waitForSelector("table.results");
+    const th = page.locator("table.results thead th.un");
+    await expect(th).toHaveCount(1);
+    await expect(th).toContainText("lane 2");
+    await expect(th).toContainText("Uncut");
+    const cell = page.locator("table.results tbody tr").first().locator("td.un");
+    expect(await cell.locator("button").allInnerTexts()).toEqual(["1 band", "2+ bands"]);
+    await expect(page.locator("table.results tbody tr").nth(1).locator("td.un")).toHaveText("1 band expected");
+    await expect(page.locator("table.results tr.cmp td.un")).toHaveText("not set");
+    // it sits where the lane is on the gel: before the first enzyme
+    const order = await page.evaluate(() => [...document.querySelectorAll("table.results thead th")].slice(1).map((h) => h.classList.contains("un")));
+    expect(order[0]).toBe(true); expect(order.slice(1).every((x) => !x)).toBe(true);
+    await cell.locator("button", { hasText: "2+ bands" }).click();
+    await expect(page.locator("table.results tr.cmp td.un")).toHaveText("check the DNA");
+    await expect(page.locator(".note.warn", { hasText: "more than one band" })).toHaveCount(1);
+    // 2+ bands asks why, with a note
+    expect(await page.locator(".unwhy button.why").allInnerTexts()).toEqual(["Two phages", "Nicked DNA", "Digested", "Other", "Not sure"]);
+    await page.locator(".unwhy button.why", { hasText: "Nicked DNA" }).click();
+    await expect(page.locator(".unwhy button.why.on")).toHaveText("Nicked DNA");
+    await page.fill(".unwhy input.whynote", "two bands, about 30 and 20 kb");
+    await page.click('[data-act="save"]');
+    await expect(page.locator(".savebar .msg")).toContainText("Saved");
+    expect(await db(page, `D.restriction_digest_experiments.find((e) => e.restriction_digest_experiment_id === "xp08").uncut_lane_bands`)).toBe("multiple");
+    const saved = () => db(page, `(() => { const e = D.restriction_digest_experiments.find((e) => e.restriction_digest_experiment_id === "xp08"); return [e.uncut_lane_reason, e.uncut_lane_note]; })()`);
+    expect(await saved()).toEqual(["nicked", "two bands, about 30 and 20 kb"]);
+    await page.evaluate(() => { location.hash = "#/"; });                    // leave and come back: the choice is read from the database
+    await page.waitForSelector("table.list tbody tr");
+    await page.evaluate(() => { location.hash = "#/phage/p08/digest/xp08"; });
+    await page.waitForSelector("table.results");
+    await expect(page.locator("table.results tbody tr").first().locator("td.un button.on")).toHaveText("2+ bands");
+    await expect(page.locator(".unwhy button.why.on")).toHaveText("Nicked DNA");
+    await expect(page.locator(".unwhy input.whynote")).toHaveValue("two bands, about 30 and 20 kb");
+    await page.locator("table.results tbody tr").first().locator("td.un button", { hasText: "1 band" }).click();
+    await expect(page.locator("table.results tr.cmp td.un")).toHaveText("intact");
+    await expect(page.locator(".note.warn", { hasText: "more than one band" })).toHaveCount(0);
+    await page.locator("table.results tbody tr").first().locator("td.un button", { hasText: "1 band" }).click();     // a second click clears it
+    await expect(page.locator("table.results tr.cmp td.un")).toHaveText("not set");
+    await page.click('[data-act="save"]');
+    await expect(page.locator(".savebar .msg")).toContainText("Saved");
+    expect(await db(page, `D.restriction_digest_experiments.find((e) => e.restriction_digest_experiment_id === "xp08").uncut_lane_bands`)).toBe(null);
+    expect(await saved()).toEqual([null, null]);          // the reason only applies to 2+ bands
+  });
+
+  test("the Data quality tab counts what the uncut lanes show", async ({ page }) => {
+    await open(page, "#/");
+    await page.addInitScript(() => { const e = window.__DB__.restriction_digest_experiments; e[0].uncut_lane_bands = "one"; e[1].uncut_lane_bands = "one"; e[2].uncut_lane_bands = "multiple"; e[2].uncut_lane_reason = "two_phages"; });
+    await page.reload();
+    await page.evaluate(() => { location.hash = "#/quality"; });
+    const row = page.locator('details[data-sec="q2"] .qrow', { hasText: "Uncut lane" });
+    await expect(row).toContainText("1 band 2 ");
+    await expect(row).toContainText("2+ bands 1 ");
+    await expect(row).toContainText("Not recorded 8 ");
+    await expect(page.locator('details[data-sec="q2"] .qrow', { hasText: "Why 2+ bands" })).toContainText("Two phages 1 ");
   });
 });
 
