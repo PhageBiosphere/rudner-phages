@@ -857,9 +857,12 @@ test.describe("Uncut lane", () => {
     const order = await page.evaluate(() => [...document.querySelectorAll("table.results thead th")].slice(1).map((h) => h.classList.contains("un")));
     expect(order[0]).toBe(true); expect(order.slice(1).every((x) => !x)).toBe(true);
     await cell.locator("button", { hasText: "2+ bands" }).click();
-    await expect(page.locator("table.results tr.cmp td.un")).toHaveText("check the DNA");
+    await expect(page.locator("table.results tr.cmp td.un")).toHaveText("flagged for review");
     await expect(page.locator(".note.warn", { hasText: "more than one band" })).toHaveCount(1);
-    // 2+ bands asks why, with a note
+    // 2+ bands flags the digest; the reason is the reviewer's, behind a button
+    await expect(page.locator(".unwhy")).toContainText("flagged for the lab to review");
+    await expect(page.locator(".unwhy button.why")).toHaveCount(0);
+    await page.click(".unwhy button.whytog");
     expect(await page.locator(".unwhy button.why").allInnerTexts()).toEqual(["Two phages", "Nicked DNA", "Digested", "Other", "Not sure"]);
     await page.locator(".unwhy button.why", { hasText: "Nicked DNA" }).click();
     await expect(page.locator(".unwhy button.why.on")).toHaveText("Nicked DNA");
@@ -899,15 +902,17 @@ test.describe("Uncut lane", () => {
 
   test("the Data quality tab counts what the uncut lanes show", async ({ page }) => {
     await open(page, "#/");
-    await page.addInitScript(() => { const e = window.__DB__.restriction_digest_experiments; e[0].uncut_lane_bands = "one"; e[1].uncut_lane_bands = "one"; e[2].uncut_lane_bands = "multiple"; e[2].uncut_lane_reason = "two_phages"; e[3].uncut_lane_bands = "none"; });
+    await page.addInitScript(() => { const e = window.__DB__.restriction_digest_experiments; e[0].uncut_lane_bands = "one"; e[1].uncut_lane_bands = "one"; e[2].uncut_lane_bands = "multiple"; e[2].uncut_lane_reason = "two_phages"; e[3].uncut_lane_bands = "none"; e[4].uncut_lane_bands = "multiple"; });
     await page.reload();
     await page.evaluate(() => { location.hash = "#/quality"; });
     const row = page.locator('details[data-sec="q2"] .qrow', { hasText: "Uncut lane" });
     await expect(row).toContainText("1 band 2 ");
-    await expect(row).toContainText("2+ bands 1 ");
-    await expect(row).toContainText("Not recorded 7 ");
+    await expect(row).toContainText("2+ bands 2 ");
+    await expect(row).toContainText("Not recorded 6 ");
     await expect(row).toContainText("No uncut lane 1 ");
     await expect(page.locator('details[data-sec="q2"] .qrow', { hasText: "Why 2+ bands" })).toContainText("Two phages 1 ");
+    await expect(page.locator('details[data-sec="q2"] .unrev')).toContainText("Uncut lane to review (1)");
+    await expect(page.locator('details[data-sec="q2"] .unrev a')).toHaveCount(1);
   });
 });
 

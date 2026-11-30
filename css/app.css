@@ -214,3 +214,4 @@ table.results th.un .unname{display:block;font-weight:600;padding:3px 0}
 .unwhy input.whynote{flex:1 1 240px;min-width:200px;max-width:460px;padding:4px 8px;border:1px solid #d9c77a;border-radius:6px;font-size:12.5px;background:#fff}
 .note.nouncut{background:#f6f7f9;border:1px solid var(--line);color:var(--sub)}
 .note.nouncut button.mini{margin-left:6px;width:auto;padding:1px 8px}
+.unwhy button.whytog{width:auto;padding:1px 8px;margin-left:6px}

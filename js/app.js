@@ -263,6 +263,7 @@
       date: (x && x.experiment_date) || "", ladder: (x && x.ladder) || "",
       control: x ? (x.no_control ? "none" : x.positive_control_passed) : null,   // true, false, "none" (no control was run) or null (not answered)
       controlName: (x && x.control_name) || "Lambda DNA",
+      whyOpen: !!(x && (x.uncut_lane_reason || x.uncut_lane_note)),   // the reviewer's "why" row is closed until a reason is on record
       uncutWhy: (x && x.uncut_lane_reason) || "", uncutNote: (x && x.uncut_lane_note) || "",   // why it shows 2+ bands, and a free note
       uncut: (x && x.uncut_lane_bands) || "",   // what the uncut lane shows: "one" band, "multiple" bands, or "" (not recorded)
       checked: !!(x && x.results_checked), checkedAt: (x && x.results_checked_at) || null,   // results checked against the gel
@@ -1112,12 +1113,12 @@
     });
     // Figure 2: digests
     const gelOf = new Map(); for (const list of S.digestIndex.values()) for (const x of list) gelOf.set(x.restriction_digest_experiment_id, !!(x.gel_image_path || x.gel_image_url));
-    const d = { n: ex.length, chk: 0, img: 0, imgRec: 0, un1: 0, un2: 0, un0: 0, why: {}, ctlOk: 0, ctlBad: 0, ctlNone: 0, vAll: 0, vMiss: 0, vNoSeq: 0, empty: 0 };
+    const d = { n: ex.length, chk: 0, img: 0, imgRec: 0, un1: 0, un2: 0, un0: 0, why: {}, rev: [], ctlOk: 0, ctlBad: 0, ctlNone: 0, vAll: 0, vMiss: 0, vNoSeq: 0, empty: 0 };
     for (const x of ex) {
       const p = phage.get(x.phage_id), res = resBy.get(x.restriction_digest_experiment_id) || [];
       if (x.results_checked) d.chk += 1;
       if (gelOf.get(x.restriction_digest_experiment_id)) d.img += 1; else if (p && p.restriction_digest_image_url) d.imgRec += 1;
-      if (x.uncut_lane_bands === "one") d.un1 += 1; else if (x.uncut_lane_bands === "none") d.un0 += 1; else if (x.uncut_lane_bands === "multiple") { d.un2 += 1; const w = x.uncut_lane_reason || ""; d.why[w] = (d.why[w] || 0) + 1; }
+      if (x.uncut_lane_bands === "one") d.un1 += 1; else if (x.uncut_lane_bands === "none") d.un0 += 1; else if (x.uncut_lane_bands === "multiple") { d.un2 += 1; const w = x.uncut_lane_reason || ""; d.why[w] = (d.why[w] || 0) + 1; if (!w && p) d.rev.push([p, x]); }
       if (x.positive_control_passed === true) d.ctlOk += 1; else if (x.positive_control_passed === false) d.ctlBad += 1; else if (x.no_control) d.ctlNone += 1;
       if (!res.length) d.empty += 1; else if (!seqd(p)) d.vNoSeq += 1; else if (res.every((r) => virtOf(r))) d.vAll += 1; else d.vMiss += 1;
     }
@@ -1151,6 +1152,7 @@
       + qBar("Gel image", [["Uploaded with the digest", d.img, "q-ok"], ["Only the phage record's image", d.imgRec, "q-blue"], ["No image", d.n - d.img - d.imgRec, "q-mute"]], d.n, unit)
       + qBar("Uncut lane", [["1 band", d.un1, "q-ok"], ["2+ bands", d.un2, "q-warn"], ["No uncut lane", d.un0, "q-blue"], ["Not recorded", d.n - d.un1 - d.un2 - d.un0, "q-mute"]], d.n, unit)
       + (d.un2 ? qBar("Why 2+ bands", UNCUT_WHY.map((w, i) => [w[1], d.why[w[0]] || 0, ["q-blue", "q-warn", "q-bad", "q-ok", "q-mute"][i]]).concat([["No reason given", d.why[""] || 0, "q-mute"]]).filter((b) => b[1]), d.un2, unit) : "")
+      + (d.rev.length ? `<p class="tiny unrev"><b>Uncut lane to review (${d.rev.length}):</b> ${d.rev.slice(0, 60).map(([p, x]) => `<a href="#/phage/${p.phage_id}/digest/${x.restriction_digest_experiment_id}">${esc(p.phage_name || "?")}</a>`).join(", ")}${d.rev.length > 60 ? " …" : ""}. Open a digest and use <b>Reviewer</b> to record why.</p>` : "")
       + qBar("Control digest", [["Passed", d.ctlOk, "q-ok"], ["Failed", d.ctlBad, "q-bad"], ["No control", d.ctlNone, "q-mute"], ["Not recorded", d.n - d.ctlOk - d.ctlBad - d.ctlNone, "q-warn"]], d.n, unit)
       + qBar("Virtual digest", [["From the genome, every enzyme", d.vAll, "q-ok"], ["Missing for a sequenced phage", d.vMiss, "q-warn"], ["Phage not sequenced", d.vNoSeq, "q-mute"], ["No results entered", d.empty, "q-bad"]], d.n, unit);
     const fig3 = `<div class="tablescroll"><table class="list an qtab"><thead><tr><th>Enzyme</th><th class="c">Results</th><th style="width:45%">Share of results</th><th class="c">Digestion</th><th class="c">Partial</th><th class="c">No digestion</th><th class="c">Unclear</th><th class="c">Unclear %</th></tr></thead><tbody>
@@ -1368,13 +1370,13 @@
     const head = cols.map(({ L, i, un }) => { const n = epos.get(i); return un ? `<th class="un" title="The lane of uncut DNA. Its position is set under Enzymes and lane order."><span class="ln">lane ${i + 1}</span><span class="unname">Uncut</span></th>` : `<th class="${blk(L) ? "blk" : ""}${i === S.cur ? " cur" : ""}" title="${esc(cutSite(enzyme(L.id)))}"><span class="ln">lane ${i + 1}</span><span class="mv"><button class="mini" data-emove="${i}" data-dir="-1"${n ? "" : " disabled"} title="Move this enzyme one place to the left; its result moves with it">◀</button>${esc(laneName(L))}<button class="mini" data-emove="${i}" data-dir="1"${n < enzCols.length - 1 ? "" : " disabled"} title="Move this enzyme one place to the right; its result moves with it">▶</button>${D.saved.has(L.id) && S.role !== "owner" ? '<button class="mini rm" disabled title="This enzyme has a saved result; only an owner can remove it">✕</button>' : `<button class="mini rm" data-drop="${i}" title="Remove ${esc(laneName(L))} from this digest. Nothing is deleted until you save.">✕</button>`}</span></th>`; }).join("");
     const lab = cols.map(({ L, i, un }) => { if (un) return `<td class="un"><div class="cb">${UNCUT.map((b) => `<button class="call wide ${D.uncut === b[0] ? "on " + b[2] : D.uncut ? "" : "unset"}" data-uncut="${b[0]}" title="${b[3]}">${b[1]}</button>`).join("")}</div></td>`; const o = k.get(L); return `<td class="${blk(L) ? "blk" : ""}${i === S.cur ? " cur" : ""}"><div class="cb">${CALL_BTN.map((b) => `<button class="call ${o === b[0] ? "on " + b[2] : o ? "" : "unset"}" data-call="${i}" data-val="${b[0]}" title="${b[3]}" aria-label="${b[0]}">${b[1]}</button>`).join("")}</div></td>`; }).join("");
     const virt = cols.map(({ L, un }) => { if (un) return '<td class="un" title="Uncut DNA should run as a single band"><span class="sub">1 band expected</span></td>'; const c = k.cuts(L.id), v = k.vcall(L.id); return `<td class="${blk(L) ? "blk" : ""}" title="${c ? (c.sites ? `Fragments: ${c.fragments.slice(0, 8).map(fmt).join(", ")}${c.fragments.length > 8 ? " …" : ""} bp` : "No recognition sites in this DNA, so this lane should stay uncut") : "No sequence yet"}">${!v ? '<span class="sub">—</span>' : v === "Digestion" ? `<span class="t-ok">✓</span> ${c ? `${c.sites} cut${c.sites === 1 ? "" : "s"}` : "digests"}` : `<span class="t-bad">✗</span> ${c ? "0 cuts" : "no digestion"}`}</td>`; }).join("");
-    const verdict = cols.map(({ L, un }) => { if (un) return `<td class="un">${D.uncut === "one" ? '<span class="t-ok">intact</span>' : D.uncut === "multiple" ? '<b class="t-warn">check the DNA</b>' : '<span class="t-warn">not set</span>'}</td>`; const v = k.vcall(L.id), o = k.get(L); return `<td class="${blk(L) ? "blk" : ""}">${!o ? '<span class="t-warn">not set</span>' : !v ? "" : blk(L) ? '<b class="t-bad">blocked</b>' : v === o ? '<span class="t-ok">as predicted</span>' : o === "Partial digestion" ? '<span class="t-warn">partial</span>' : o === "Uninterpretable" ? '<span class="sub">unclear</span>' : '<span class="t-warn">differs</span>'}</td>`; }).join("");
+    const verdict = cols.map(({ L, un }) => { if (un) return `<td class="un">${D.uncut === "one" ? '<span class="t-ok">intact</span>' : D.uncut === "multiple" ? '<b class="t-warn">flagged for review</b>' : '<span class="t-warn">not set</span>'}</td>`; const v = k.vcall(L.id), o = k.get(L); return `<td class="${blk(L) ? "blk" : ""}">${!o ? '<span class="t-warn">not set</span>' : !v ? "" : blk(L) ? '<b class="t-bad">blocked</b>' : v === o ? '<span class="t-ok">as predicted</span>' : o === "Partial digestion" ? '<span class="t-warn">partial</span>' : o === "Uninterpretable" ? '<span class="sub">unclear</span>' : '<span class="t-warn">differs</span>'}</td>`; }).join("");
     return `<div class="tablescroll"><table class="results"><thead><tr><th></th>${head}</tr></thead><tbody>
       <tr><th>${k.ctl ? "Control digest" : "Lab digest"}</th>${lab}</tr><tr><th>Virtual digest</th>${virt}</tr><tr class="cmp"><th></th>${verdict}</tr></tbody></table></div>
       ${!k.ctl && ui < 0 ? '<div class="note nouncut">No uncut lane on this gel. This is saved with the digest. <button class="mini" data-adduncut="1" title="Put an Uncut lane back in the lane order">The gel has one: add it</button></div>' : ""}
-      ${ui >= 0 && D.uncut === "multiple" ? `<div class="note warn unwhy"><div>The uncut lane shows more than one band, so the DNA may be broken or already digested. Read this gel's results with caution: an enzyme can look as if it cuts when it does not.</div>
-        <div class="whyrow"><b>Why?</b> ${UNCUT_WHY.map((w) => `<button class="why ${D.uncutWhy === w[0] ? "on" : ""}" data-uwhy="${w[0]}" title="${w[2]}">${w[1]}</button>`).join("")}
-        <input type="text" class="whynote" data-f="uncutNote" maxlength="300" value="${esc(D.uncutNote || "")}" placeholder="${D.uncutWhy === "other" ? "Describe the reason" : "Note (optional), e.g. sizes of the bands"}"></div></div>` : ""}
+      ${ui >= 0 && D.uncut === "multiple" ? `<div class="note warn unwhy"><div>The uncut lane shows more than one band, so the DNA may be broken or already digested. <b>This digest is flagged for the lab to review</b>; carry on and record what each enzyme lane shows. <button class="mini whytog" data-whytog="1" title="For the reviewer: record why the uncut lane has more than one band">${D.whyOpen ? "Reviewer ▾" : "Reviewer ▸"}</button></div>
+        ${D.whyOpen ? "" : "<!--"}<div class="whyrow"><b>Reviewer: why?</b> ${UNCUT_WHY.map((w) => `<button class="why ${D.uncutWhy === w[0] ? "on" : ""}" data-uwhy="${w[0]}" title="${w[2]}">${w[1]}</button>`).join("")}
+        <input type="text" class="whynote" data-f="uncutNote" maxlength="300" value="${esc(D.uncutNote || "")}" placeholder="${D.uncutWhy === "other" ? "Describe the reason" : "Note (optional), e.g. sizes of the bands"}"></div>${D.whyOpen ? "" : "-->"}</div>` : ""}
       <p class="tiny">Keyboard: ← → choose an enzyme (outlined), then 1 digests · 2 partial · 3 does not digest · 4 undetermined. The choice moves on to the next enzyme.</p>`;
   }
   // The gel pair: the lab image on the left, the virtual digest on the right, with a guide line that can be dragged across both.
@@ -1647,6 +1649,7 @@
     if (t.dataset.act === "presetsave") { const f = app.querySelector("[data-presetname]"); savePreset(f ? f.value : D.presetName); return; }
     if (t.dataset.add) { addLane(t.dataset.add); render(); return; }
     if (t.dataset.uwhy) { D.uncutWhy = D.uncutWhy === t.dataset.uwhy ? "" : t.dataset.uwhy; S.msg = ""; render(); return; }
+    if (t.dataset.whytog) { D.whyOpen = !D.whyOpen; render(); return; }
     if (t.dataset.adduncut) { addLane("uncut"); S.msg = ""; render(); return; }
     if (t.dataset.uncut === "none") { D.lanes = D.lanes.filter((L) => L.sp !== "uncut"); D.uncut = ""; S.msg = ""; render(); return; }   // no uncut lane on the gel
     if (t.dataset.uncut) { D.uncut = D.uncut === t.dataset.uncut ? "" : t.dataset.uncut; S.msg = ""; render(); return; }   // a second click clears it
