@@ -160,6 +160,59 @@ test.describe("Digest page", () => {
     await page.evaluate((id) => { location.hash = `#/phage/${id}`; }, ids[0]);               // the first phage has no previous
     await expect(page.locator(".pnav span.pprev.off")).toHaveCount(1);
   });
+  test("header search, class filter, position, Ctrl+arrows, and the file picker after Next", async ({ page }) => {
+    await open(page, "#/");
+    await expect(page.locator("header .brand")).toHaveText("DNA Digest Analysis");
+    // header search: by name, then by lab ID
+    await page.fill("#hq", "phage08");
+    await expect(page.locator("#hqlist a").first()).toContainText("Phage08");
+    await page.keyboard.press("Enter");
+    await expect(page).toHaveURL(/#\/phage\/p08$/);
+    await expect(page.locator(".phead")).toContainText("Phage08");
+    const id = (await page.locator(".phead .sub").first().innerText()).replace(/\D/g, "");
+    await page.fill("#hq", String(parseInt(id, 10)));
+    await expect(page.locator("#hqlist a").first()).toContainText("Phage08");
+    await page.fill("#hq", "zzzz");
+    await expect(page.locator("#hqlist .none")).toHaveText("No phage matches");
+    await page.keyboard.press("Escape");
+    // position and Ctrl + arrows on the phage page
+    const pos = await page.locator(".pnav .pos").innerText();
+    expect(pos).toMatch(/^\d+ of \d+$/);
+    const nextHref = await page.locator(".pnav a.pnext").getAttribute("href");
+    await page.locator("body").click({ position: { x: 5, y: 300 } });
+    await page.keyboard.press("Control+ArrowRight");
+    await expect(page).toHaveURL(new RegExp(nextHref.replace("#", "#") + "$"));
+    await page.keyboard.press("Control+ArrowLeft");
+    await expect(page).toHaveURL(/#\/phage\/p08$/);
+    // the digest page shows the same position between Previous and Next
+    await page.evaluate(() => { location.hash = "#/phage/p08/digest/xp08"; });
+    await page.waitForSelector(".savebar");
+    await expect(page.locator(".savebar .stepper .pos")).toHaveText(pos);
+    // class filter: one click narrows the list to a range of lab IDs
+    await page.evaluate(() => { location.hash = "#/"; });
+    await page.waitForSelector("table.list tbody tr");
+    await page.addInitScript(() => { const c = window.__DB__.phage_catalog_public; c[2].lab_phage_id = "RUD-000700"; c[5].lab_phage_id = "RUD-000780"; c[6].lab_phage_id = "RUD-000781"; });
+    await page.reload();
+    await page.waitForSelector("table.list tbody tr");
+    await page.click("button.clsbtn");
+    await expect(page.locator("table.list tbody tr")).toHaveCount(2);
+    await expect(page.locator("button.clsbtn")).toHaveClass(/on/);
+    await page.click("button.clsbtn");
+    expect(await page.locator("table.list tbody tr").count()).toBeGreaterThan(2);
+  });
+  test("Next from a digest onto a phage with no digest opens the file picker", async ({ page }) => {
+    await open(page, "#/");
+    await page.addInitScript(() => { const D = window.__DB__; D.restriction_digest_results = D.restriction_digest_results.filter((r) => r.restriction_digest_experiment_id !== "xp07"); D.restriction_digest_experiments = D.restriction_digest_experiments.filter((e) => e.restriction_digest_experiment_id !== "xp07"); });
+    await page.reload();
+    await page.waitForSelector("table.list tbody tr");
+    const ids = await page.evaluate(() => [...document.querySelectorAll("table.list tbody tr")].map((r) => r.dataset.go.split("/").pop()));
+    const k = ids.indexOf("p07"), before = ids[k - 1];
+    await page.evaluate((b) => { location.hash = `#/phage/${b}/digest/x${b}`; }, before);
+    await page.waitForSelector(".savebar");
+    const [chooser] = await Promise.all([page.waitForEvent("filechooser", { timeout: 5000 }), page.click('[data-act="savenext"]')]);
+    expect(chooser).toBeTruthy();
+    await expect(page).toHaveURL(/#\/phage\/p07$/);
+  });
   test("warns before leaving with unsaved changes, and stays when the user cancels", async ({ page }) => {
     await open(page, "#/phage/p08/digest/xp08");
     await page.waitForSelector("table.results");

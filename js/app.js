@@ -538,6 +538,7 @@
     const order = phageOrder(), i = order.findIndex((p) => p.phage_id === S.phage.phage_id);
     return order[i + dir] || null;
   }
+  const phagePos = () => { const order = phageOrder(); return `${order.findIndex((p) => p.phage_id === S.phage.phage_id) + 1} of ${fmt(order.length)}`; };
   // From a digest: save if anything changed, then open the previous or next stop. A stop is a digest, or the phage's own page when it has none yet.
   async function saveAndStep(dir) {
     const D = S.D, cur = S.phage.phage_id;
@@ -552,6 +553,7 @@
     if (isDirty() && !(await save())) return;
     const t = stops[i + dir];
     if (!t) { S.msg = `${S.msg && S.msg.startsWith("Saved") ? "Saved. " : ""}This is the ${dir > 0 ? "last" : "first"} phage in the Phages tab's list.`; render(); return; }
+    S.autoPick = t[1] ? null : t[0];     // a phage with no digest yet: its page opens the file picker for the gel image
     location.hash = t[1] ? `#/phage/${t[0]}/digest/${t[1]}` : `#/phage/${t[0]}`;
   }
   async function deleteDigest() {
@@ -583,12 +585,15 @@
   const LIST_COLS = [["name", "Phage", (p) => p.phage_name], ["lab", "Rud Lab ID", labId], ["host", "Genus", (p) => p.host_genus], ["species", "Species", (p) => p.host_species], ["strain", "Strain", (p) => p.host_strain], ["cluster", "Cluster", (p) => p.phagesdb_cluster], ["subcluster", "Subcluster", (p) => p.phagesdb_subcluster]];
   // A phage has a digest image when its record carries one (usually from PhagesDB) or one of its digests has an uploaded gel.
   const hasGelImage = (p) => !!p.restriction_digest_image_url || (S.digestIndex.get(p.phage_id) || []).some((x) => x.gel_image_path || x.gel_image_url);
+  // One-click class filters on the Phages tab: a range of lab IDs.
+  const CLASSES = [["tmm2026", "2026 TMM", 699, 780]];
+  const inClass = (p, key) => { const c = CLASSES.find((x) => x[0] === key), n = parseInt(labId(p), 10); return !c || (n >= c[2] && n <= c[3]); };
   function listRows() {
     const F = S.filters, has = (v, f) => !f || String(v || "").toLowerCase().includes(f.trim().toLowerCase());
     const dn = (p) => (S.digestIndex.get(p.phage_id) || []).length, toCheck = (p) => (S.digestIndex.get(p.phage_id) || []).filter((x) => !x.results_checked).length;
     const q = (F.q || "").trim().toLowerCase();
     const anyq = (p) => !q || [p.phage_name, labId(p), p.lab_phage_id, p.host_genus, p.host_species, p.host_strain, p.phagesdb_cluster, p.phagesdb_subcluster].some((v) => String(v || "").toLowerCase().includes(q));
-    let rows = S.catalog.filter((p) => anyq(p) && LIST_COLS.every((c) => has(c[2](p), F[c[0]]) || (c[0] === "lab" && has(p.lab_phage_id, F.lab)))
+    let rows = S.catalog.filter((p) => anyq(p) && (!F.cls || inClass(p, F.cls)) && LIST_COLS.every((c) => has(c[2](p), F[c[0]]) || (c[0] === "lab" && has(p.lab_phage_id, F.lab)))
       && (!F.genome || (F.genome === "yes") === !!p.genome_length_bp) && (!F.image || (F.image === "yes") === hasGelImage(p))
       && (!F.digest || (F.digest === "yes" ? dn(p) > 0 : F.digest === "no" ? dn(p) === 0 : F.digest === "tocheck" ? toCheck(p) > 0 : dn(p) > 0 && toCheck(p) === 0)));
     const col = LIST_COLS.find((c) => c[0] === S.sort.k);
@@ -605,9 +610,10 @@
     const tf = (k) => `<td><input data-lf="${k}" value="${esc(F[k] || "")}" placeholder="filter"></td>`;
     const sf = (k, yes, no) => `<td><select data-lf="${k}"><option value="">all</option><option value="yes"${F[k] === "yes" ? " selected" : ""}>${yes}</option><option value="no"${F[k] === "no" ? " selected" : ""}>${no}</option></select></td>`;
     const pager = `<div class="row pager"><label class="check">Search <input class="lq" data-lf="q" value="${esc(F.q || "")}" placeholder="name, lab ID, host or cluster" title="Finds the text anywhere in the phage name, lab ID, host or cluster. The filter boxes under the headings narrow one column at a time."></label>
+      ${CLASSES.map((c) => `<button class="clsbtn ${F.cls === c[0] ? "on" : ""}" data-cls="${c[0]}" title="Shows only the ${esc(c[1])} class: lab IDs ${c[2]} to ${c[3]}. Click again for every phage.">${esc(c[1])} (IDs ${c[2]}–${c[3]})</button>`).join("")}
       <label class="check" title="How tall the list is. Every phage is in the list; scroll to see the rest.">Rows shown <select data-lrows>${ROWS_SHOWN.map((o) => selOpt(o[0], o[1], S.rows)).join("")}</select></label>
       <span class="sub"><b>${fmt(rows.length)}</b> of ${fmt(S.catalog.length)} phages</span>
-      <button data-act="checknext"${todo ? "" : " disabled"} title="Opens the first digest in this list that still needs checking; from there, 'Save and next' walks down the list">Check next digest ▶</button><span class="sub">${fmt(todo)} to check in this list</span>
+      <button data-act="checknext"${todo ? "" : " disabled"} title="Opens the first digest in this list that still needs checking; from there, Next walks down the list">Check next digest ▶</button><span class="sub">${fmt(todo)} to check in this list</span>
       ${Object.values(F).some(Boolean) ? '<button data-act="clearfilters">Clear filters</button>' : ""}</div>`;
     return `<div class="card"><h2>Phages</h2>${pager}
       <div class="tablescroll listbox" data-fit="${S.rows}" data-keep="list"><table class="list sortable"><thead><tr>${LIST_COLS.map((c) => th(c[0], c[1])).join("")}${th("genome", "Genome (bp)")}${th("image", "Digest image")}${th("digest", "Restriction digests")}</tr>
@@ -1278,8 +1284,8 @@
   const phagesdbUrl = (p) => { const n = String(p.phage_name || "").normalize("NFKD").replace(/[\u0300-\u036f]/g, "").trim(); return n && !/^staphylococcus/i.test(String(p.host_genus || "").trim()) ? `https://phagesdb.org/phages/${encodeURIComponent(n)}/` : ""; };
   function viewPhage() {
     const p = S.phage, pdb = phagesdbUrl(p), prev = phageNeighbour(-1), next = phageNeighbour(1);
-    const nb = (q, label, cls) => (q ? `<a class="btn mini ${cls}" href="#/phage/${q.phage_id}" title="${esc(q.phage_name)} (ID ${esc(labId(q))}), in the order and with the filters of the Phages tab">${label}</a>` : `<span class="btn mini off ${cls}">${label}</span>`);
-    return `<p class="pnav"><a href="#/">← All phages</a> ${nb(prev, "◀ Previous phage", "pprev")} ${nb(next, "Next phage ▶", "pnext")}</p>
+    const nb = (q, label, cls) => (q ? `<a class="btn mini ${cls}" href="#/phage/${q.phage_id}" title="${esc(q.phage_name)} (ID ${esc(labId(q))}), in the order and with the filters of the Phages tab. Keyboard: Ctrl + ${cls === "pprev" ? "←" : "→"}">${label}</a>` : `<span class="btn mini off ${cls}">${label}</span>`);
+    return `<p class="pnav"><a href="#/">← All phages</a> ${nb(prev, "◀ Previous phage", "pprev")} <span class="pos sub" title="This phage's place in the Phages tab's list">${phagePos()}</span> ${nb(next, "Next phage ▶", "pnext")}</p>
       <div class="card"><div class="row phead"><h2>${pdb ? `<a class="pdb" href="${esc(pdb)}" target="_blank" rel="noopener" title="Open this phage's page on PhagesDB in a new tab (the page exists only if the phage is listed there)">${esc(p.phage_name)}<span class="ext">↗</span></a>` : esc(p.phage_name)} <span class="sub">ID ${esc(labId(p))}</span></h2>
         <span class="sub">${esc(hostOf(p))}${p.phagesdb_cluster ? " · Cluster " + esc(p.phagesdb_subcluster || p.phagesdb_cluster) : ""}${p.genome_length_bp ? " · " + fmt(p.genome_length_bp) + " bp" : " · no genome sequence yet"}</span></div>
       <div class="row"><label class="btn">+ Add a digest image (replicate experiment)<input type="file" accept="image/*,application/pdf,.pdf,.tif,.tiff" data-replicate hidden></label><span class="msg">${esc(S.busy || S.msg)}</span></div>
@@ -1456,7 +1462,7 @@
       <div class="savebar">
         <span>Did the control digest as expected? <span class="seg">${[["true", "Yes"], ["false", "No"], ["none", "No control"]].map((o) => `<button data-control="${o[0]}" class="${String(D.control) === o[0] ? "on" : ""}">${o[1]}</button>`).join("")}</span></span>
         <button class="primary" data-act="save"${S.busy ? " disabled" : ""}>Save</button>
-        <span class="stepper"><button data-act="saveprev"${S.busy ? " disabled" : ""} title="Saves any changes, then opens the previous phage in the Phages tab's list (its order and filters)">◀ Previous</button><button data-act="savenext"${S.busy ? " disabled" : ""} title="Saves any changes, then opens the next phage in the Phages tab's list (its order and filters)">Next ▶</button></span>
+        <span class="stepper"><button data-act="saveprev"${S.busy ? " disabled" : ""} title="Saves any changes, then opens the previous phage in the Phages tab's list (its order and filters). Keyboard: Ctrl + ←">◀ Previous</button><span class="pos" title="This phage's place in the Phages tab's list">${phagePos()}</span><button data-act="savenext"${S.busy ? " disabled" : ""} title="Saves any changes, then opens the next phage in the Phages tab's list (its order and filters). Keyboard: Ctrl + →">Next ▶</button></span>
         <button data-act="cancel"${S.busy ? " disabled" : ""} title="Leaves this digest without saving; anything changed since the last save is dropped">Cancel</button>
         ${!D.isNew && (S.role === "owner" || S.role === "editor" || (S.role === "student" && S.user && D.createdBy === S.user.id)) ? (D.delAsk ? `<span class="t-bad">Delete this digest and all its results?</span><button data-act="delyes"${S.busy ? " disabled" : ""}>Yes, delete</button><button data-act="delno">No</button>` : '<button data-act="del" title="Removes this digest, its results and its uploaded images. This cannot be undone.">Delete digest</button>') : ""}
         <span class="msg">${esc(S.busy || S.msg || (enz.length ? `${D.lanes.length} lane${D.lanes.length === 1 ? "" : "s"} · ${enz.length} enzyme${enz.length === 1 ? "" : "s"}${unset ? ` · ${unset} without a result` : ""}` : ""))}</span></div>
@@ -1503,6 +1509,32 @@
   }
 
   // ---------- render and routing ----------
+  // ---------- header: find a phage by name or lab ID ----------
+  (function headerSearch() {
+    const box = document.getElementById("hq"), list = document.getElementById("hqlist");
+    if (!box || !list) return;
+    let hits = [], at = 0;
+    const find = (q) => {
+      q = q.trim().toLowerCase(); if (!q) return [];
+      const rank = (p) => { const n = (p.phage_name || "").toLowerCase(), id = labId(p).toLowerCase(), idn = String(parseInt(id, 10)); return id === q || idn === q || n === q ? 0 : n.startsWith(q) ? 1 : idn.startsWith(q) || id.startsWith(q) ? 2 : n.includes(q) ? 3 : id.includes(q) ? 4 : 9; };
+      return (S.catalog || []).map((p) => [rank(p), p]).filter((x) => x[0] < 9).sort((a, b) => a[0] - b[0] || (a[1].phage_name || "").localeCompare(b[1].phage_name || "")).slice(0, 8).map((x) => x[1]);
+    };
+    const draw = () => {
+      list.hidden = !box.value.trim();
+      list.innerHTML = hits.length ? hits.map((p, i) => `<a href="#/phage/${p.phage_id}" class="${i === at ? "on" : ""}"><b>${esc(p.phage_name || "")}</b> <span>ID ${esc(labId(p))}</span></a>`).join("") : '<div class="none">No phage matches</div>';
+    };
+    const close = () => { list.hidden = true; };
+    const go = (p) => { box.value = ""; close(); box.blur(); location.hash = `#/phage/${p.phage_id}`; };
+    box.addEventListener("input", () => { hits = find(box.value); at = 0; draw(); });
+    box.addEventListener("focus", () => { if (box.value.trim()) { hits = find(box.value); draw(); } });
+    box.addEventListener("keydown", (ev) => {
+      if (ev.key === "ArrowDown" || ev.key === "ArrowUp") { if (hits.length) { at = (at + (ev.key === "ArrowDown" ? 1 : hits.length - 1)) % hits.length; draw(); } ev.preventDefault(); }
+      else if (ev.key === "Enter") { if (hits[at]) go(hits[at]); ev.preventDefault(); }
+      else if (ev.key === "Escape") { box.value = ""; close(); }
+    });
+    list.addEventListener("mousedown", (ev) => { const a = ev.target.closest("a"); if (a) { ev.preventDefault(); const p = hits[[...list.querySelectorAll("a")].indexOf(a)]; if (p) go(p); } });
+    box.addEventListener("blur", () => setTimeout(close, 120));
+  })();
   let route = { name: "list" };
   function render() {
     const ae = document.activeElement, keepKey = ae && ae.dataset && ae.dataset.lf && ae.tagName === "INPUT" ? ae.dataset.lf : null, keep = keepKey ? ae.selectionStart : null;
@@ -1518,6 +1550,12 @@
     else if (route.name === "quality") app.innerHTML = viewQuality();
     else app.innerHTML = viewList();
     if (keepKey) { const f = app.querySelector(`input[data-lf="${keepKey}"]`); if (f) { f.focus(); f.setSelectionRange(keep, keep); } }
+    const hs = document.getElementById("hsearch"); if (hs) hs.hidden = !(S.user && S.role && S.role !== "viewer");
+    if (S.autoPick && route.name === "phage" && S.phage && S.phage.phage_id === S.autoPick && !S.busy) {
+      S.autoPick = null;
+      const f = app.querySelector("input[data-replicate]");
+      if (f && !S.digests.length) { try { f.click(); } catch (err) { /* the browser may refuse without a fresh click; the button is right there */ } }
+    }
     fitBoxes();
   }
   // A long table sits in a box a set number of rows tall (or as tall as the window allows) and scrolls inside it.
@@ -1613,6 +1651,7 @@
     }
     if (t.dataset.act === "recompute") { if (!S.an.busy) recomputeVirtual(); return; }
     if (t.dataset.act === "seqcand") { Object.assign(S.an, { show: "blocked", min: "3", seq: "no", sort: { k: "blocked", dir: -1 }, enz: "", q: "", host: "", page: 0 }); render(); return; }
+    if (t.dataset.cls) { S.filters.cls = S.filters.cls === t.dataset.cls ? "" : t.dataset.cls; S.scroll.list = 0; render(); return; }
     if (t.dataset.act === "clearfilters") { for (const k in S.filters) S.filters[k] = ""; S.scroll.list = 0; render(); return; }
     if (t.id === "signout") { await sb.auth.signOut(); S.user = null; S.role = null; S.catalog = []; S.phage = null; S.D = null; render(); return; }
     if (t.dataset.go) { location.hash = t.dataset.go; return; }
@@ -1765,6 +1804,14 @@
   window.addEventListener("beforeunload", (ev) => { if (route.name === "digest" && isDirty()) { ev.preventDefault(); ev.returnValue = ""; } });
   // Digest page keys: arrows choose the enzyme, 1 to 4 set its result.
   document.addEventListener("keydown", (ev) => {
+    if (ev.ctrlKey && !ev.altKey && !ev.metaKey && !ev.shiftKey && (ev.key === "ArrowLeft" || ev.key === "ArrowRight")) {   // Ctrl + arrows: previous / next phage
+      const tg = (ev.target.tagName || "").toLowerCase();
+      if (tg === "input" || tg === "select" || tg === "textarea" || S.busy) return;
+      const dir = ev.key === "ArrowRight" ? 1 : -1;
+      if (route.name === "digest" && S.D) { ev.preventDefault(); saveAndStep(dir); }
+      else if (route.name === "phage" && S.phage) { const q = phageNeighbour(dir); if (q) { ev.preventDefault(); location.hash = `#/phage/${q.phage_id}`; } }
+      return;
+    }
     if (route.name !== "digest" || !S.D || ev.ctrlKey || ev.metaKey || ev.altKey) return;
     const tag = (ev.target.tagName || "").toLowerCase();
     if (tag === "input" || tag === "select" || tag === "textarea") return;
