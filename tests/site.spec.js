@@ -115,6 +115,16 @@ test.describe("Digest page", () => {
     await expect(page.locator(".savebar .msg")).toContainText("Saved");
     expect(await chk()).toBe(true);
   });
+  test("a new digest starts on today's date", async ({ page }) => {
+    await open(page, "#/phage/p08/digest/new");
+    await page.waitForSelector(".savebar");
+    const today = await page.evaluate(() => { const d = new Date(), z = (n) => String(n).padStart(2, "0"); return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}`; });
+    await expect(page.locator('input[data-f="date"]')).toHaveValue(today);
+    await page.evaluate(() => { location.hash = "#/phage/p08/digest/xp08"; });   // a digest that already has results keeps its own date
+    await page.waitForSelector("table.results");
+    const kept = await db(page, `D.restriction_digest_experiments.find((e) => e.restriction_digest_experiment_id === "xp08").experiment_date`);
+    await expect(page.locator('input[data-f="date"]')).toHaveValue(kept || "");
+  });
   test("Save and next opens the next digest that needs checking", async ({ page }) => {
     await open(page, "#/phage/p01/digest/xp01");
     await page.waitForSelector(".savebar");

@@ -254,6 +254,7 @@
 
   // ---------- the digest being edited ----------
   // What would be saved, as text: comparing it with the copy taken when the digest was opened shows unsaved changes.
+  const todayLocal = () => { const d = new Date(), z = (n) => String(n).padStart(2, "0"); return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}`; };   // today's date where the user is
   const snapOf = (D) => JSON.stringify([D.date, D.ladder, D.control, D.controlName, D.gelPath, D.controlPath, D.virtualPath, D.gelOriginal, D.controlOriginal, !!D.checked, D.uncut || "", D.uncutWhy || "", D.uncutNote || "", D.lanes.map((L) => [L.sp || L.id, L.observed || ""]), Object.keys(D.controlCalls).sort().map((k) => [k, D.controlCalls[k]])]);
   const isDirty = () => !!(S.D && S.D.snap && snapOf(S.D) !== S.D.snap);
   function openDigest(expId) {
@@ -281,6 +282,7 @@
       const rest = [...D.saved.values()].sort((a, b) => (a.lane_number || 99) - (b.lane_number || 99));
       for (const r of rest) if (!D.lanes.some((L) => L.id === r.restriction_enzyme_id)) D.lanes.push(mk(r.restriction_enzyme_id));
     }
+    if (!D.date && !D.saved.size) D.date = todayLocal();   // a digest with no results yet starts on today's date; it can be changed under Gel image and date
     D.delAsk = false; D.snap = snapOf(D);
     S.cur = D.lanes.findIndex((L) => !L.sp && !L.observed); if (S.cur < 0) S.cur = D.lanes.findIndex((L) => !L.sp);
     if (S.zoomFor !== D.id) { S.zoom = { k: 1, x: 0, y: 0 }; S.zoomFor = D.id; }
@@ -1245,7 +1247,7 @@
       S.busy = `Uploading (${Math.round(r.blob.size / 1024)} KB)…`; render();
       const up = await sb.storage.from(CFG.IMAGE_BUCKET).upload(path, r.blob, { contentType: "image/jpeg", upsert: false });
       if (up.error) throw up.error;
-      const ins = await sb.from("restriction_digest_experiments").insert({ restriction_digest_experiment_id: id, phage_id: S.phage.phage_id, gel_image_path: path, lane_layout: [] });
+      const ins = await sb.from("restriction_digest_experiments").insert({ restriction_digest_experiment_id: id, phage_id: S.phage.phage_id, gel_image_path: path, experiment_date: todayLocal(), lane_layout: [] });
       if (ins.error) throw ins.error;
       await loadBase(); await loadPhage(S.phage.phage_id);
       S.msg = `Digest image added.${pdfNote(r)} Use Add digest result on its card to record the enzymes and results.`;
