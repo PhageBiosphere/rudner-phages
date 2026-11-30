@@ -850,7 +850,7 @@ test.describe("Uncut lane", () => {
     await expect(th).toContainText("lane 2");
     await expect(th).toContainText("Uncut");
     const cell = page.locator("table.results tbody tr").first().locator("td.un");
-    expect(await cell.locator("button").allInnerTexts()).toEqual(["1 band", "2+ bands"]);
+    expect(await cell.locator("button").allInnerTexts()).toEqual(["1 band", "2+ bands", "None"]);
     await expect(page.locator("table.results tbody tr").nth(1).locator("td.un")).toHaveText("1 band expected");
     await expect(page.locator("table.results tr.cmp td.un")).toHaveText("not set");
     // it sits where the lane is on the gel: before the first enzyme
@@ -885,17 +885,28 @@ test.describe("Uncut lane", () => {
     await expect(page.locator(".savebar .msg")).toContainText("Saved");
     expect(await db(page, `D.restriction_digest_experiments.find((e) => e.restriction_digest_experiment_id === "xp08").uncut_lane_bands`)).toBe(null);
     expect(await saved()).toEqual([null, null]);          // the reason only applies to 2+ bands
+    // a gel with no uncut control: None takes the lane out, and that is saved
+    await page.locator("table.results td.un button", { hasText: "None" }).click();
+    await expect(page.locator("table.results th.un")).toHaveCount(0);
+    await expect(page.locator(".note.nouncut")).toContainText("No uncut lane on this gel");
+    await page.click('[data-act="save"]');
+    await expect(page.locator(".savebar .msg")).toContainText("Saved");
+    expect(await db(page, `(() => { const e = D.restriction_digest_experiments.find((e) => e.restriction_digest_experiment_id === "xp08"); return [e.uncut_lane_bands, e.lane_layout.includes("U")]; })()`)).toEqual(["none", false]);
+    await page.click(".note.nouncut button");                                // it can be put back
+    await expect(page.locator("table.results th.un")).toHaveCount(1);
+    await expect(page.locator(".note.nouncut")).toHaveCount(0);
   });
 
   test("the Data quality tab counts what the uncut lanes show", async ({ page }) => {
     await open(page, "#/");
-    await page.addInitScript(() => { const e = window.__DB__.restriction_digest_experiments; e[0].uncut_lane_bands = "one"; e[1].uncut_lane_bands = "one"; e[2].uncut_lane_bands = "multiple"; e[2].uncut_lane_reason = "two_phages"; });
+    await page.addInitScript(() => { const e = window.__DB__.restriction_digest_experiments; e[0].uncut_lane_bands = "one"; e[1].uncut_lane_bands = "one"; e[2].uncut_lane_bands = "multiple"; e[2].uncut_lane_reason = "two_phages"; e[3].uncut_lane_bands = "none"; });
     await page.reload();
     await page.evaluate(() => { location.hash = "#/quality"; });
     const row = page.locator('details[data-sec="q2"] .qrow', { hasText: "Uncut lane" });
     await expect(row).toContainText("1 band 2 ");
     await expect(row).toContainText("2+ bands 1 ");
-    await expect(row).toContainText("Not recorded 8 ");
+    await expect(row).toContainText("Not recorded 7 ");
+    await expect(row).toContainText("No uncut lane 1 ");
     await expect(page.locator('details[data-sec="q2"] .qrow', { hasText: "Why 2+ bands" })).toContainText("Two phages 1 ");
   });
 });
