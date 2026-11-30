@@ -553,7 +553,6 @@
     if (isDirty() && !(await save())) return;
     const t = stops[i + dir];
     if (!t) { S.msg = `${S.msg && S.msg.startsWith("Saved") ? "Saved. " : ""}This is the ${dir > 0 ? "last" : "first"} phage in the Phages tab's list.`; render(); return; }
-    S.autoPick = t[1] ? null : t[0];     // a phage with no digest yet: its page opens the file picker for the gel image
     location.hash = t[1] ? `#/phage/${t[0]}/digest/${t[1]}` : `#/phage/${t[0]}`;
   }
   async function deleteDigest() {
@@ -1551,11 +1550,6 @@
     else app.innerHTML = viewList();
     if (keepKey) { const f = app.querySelector(`input[data-lf="${keepKey}"]`); if (f) { f.focus(); f.setSelectionRange(keep, keep); } }
     const hs = document.getElementById("hsearch"); if (hs) hs.hidden = !(S.user && S.role && S.role !== "viewer");
-    if (S.autoPick && route.name === "phage" && S.phage && S.phage.phage_id === S.autoPick && !S.busy) {
-      S.autoPick = null;
-      const f = app.querySelector("input[data-replicate]");
-      if (f && !S.digests.length) { try { f.click(); } catch (err) { /* the browser may refuse without a fresh click; the button is right there */ } }
-    }
     fitBoxes();
   }
   // A long table sits in a box a set number of rows tall (or as tall as the window allows) and scrolls inside it.

@@ -160,7 +160,7 @@ test.describe("Digest page", () => {
     await page.evaluate((id) => { location.hash = `#/phage/${id}`; }, ids[0]);               // the first phage has no previous
     await expect(page.locator(".pnav span.pprev.off")).toHaveCount(1);
   });
-  test("header search, class filter, position, Ctrl+arrows, and the file picker after Next", async ({ page }) => {
+  test("header search, class filter, position and Ctrl+arrows", async ({ page }) => {
     await open(page, "#/");
     await expect(page.locator("header .brand")).toHaveText("DNA Digest Analysis");
     // header search: by name, then by lab ID
@@ -200,7 +200,7 @@ test.describe("Digest page", () => {
     await page.click("button.clsbtn");
     expect(await page.locator("table.list tbody tr").count()).toBeGreaterThan(2);
   });
-  test("Next from a digest onto a phage with no digest opens the file picker", async ({ page }) => {
+  test("Next from a digest onto a phage with no digest opens its phage page, and no file picker", async ({ page }) => {
     await open(page, "#/");
     await page.addInitScript(() => { const D = window.__DB__; D.restriction_digest_results = D.restriction_digest_results.filter((r) => r.restriction_digest_experiment_id !== "xp07"); D.restriction_digest_experiments = D.restriction_digest_experiments.filter((e) => e.restriction_digest_experiment_id !== "xp07"); });
     await page.reload();
@@ -209,9 +209,12 @@ test.describe("Digest page", () => {
     const k = ids.indexOf("p07"), before = ids[k - 1];
     await page.evaluate((b) => { location.hash = `#/phage/${b}/digest/x${b}`; }, before);
     await page.waitForSelector(".savebar");
-    const [chooser] = await Promise.all([page.waitForEvent("filechooser", { timeout: 5000 }), page.click('[data-act="savenext"]')]);
-    expect(chooser).toBeTruthy();
+    let picked = 0; page.on("filechooser", () => { picked += 1; });
+    await page.click('[data-act="savenext"]');
     await expect(page).toHaveURL(/#\/phage\/p07$/);
+    await expect(page.locator(".phead")).toBeVisible();
+    await page.waitForTimeout(400);
+    expect(picked).toBe(0);
   });
   test("warns before leaving with unsaved changes, and stays when the user cancels", async ({ page }) => {
     await open(page, "#/phage/p08/digest/xp08");
