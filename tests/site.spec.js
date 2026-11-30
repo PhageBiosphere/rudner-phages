@@ -115,6 +115,17 @@ test.describe("Digest page", () => {
     await expect(page.locator(".savebar .msg")).toContainText("Saved");
     expect(await chk()).toBe(true);
   });
+  test("an enzyme with a saved result can be removed by anyone who can edit", async ({ page }) => {
+    await open(page, "#/phage/p08/digest/xp08");
+    await page.waitForSelector("table.results");
+    const n = () => db(page, `D.restriction_digest_results.filter((r) => r.restriction_digest_experiment_id === "xp08").length`);
+    const before = await n(), cols = await page.locator("table.results thead th:not(.un)").count();
+    await page.locator("table.results thead th:not(.un)").nth(1).locator("[data-drop]").click();
+    await expect(page.locator("table.results thead th:not(.un)")).toHaveCount(cols - 1);
+    await page.click('[data-act="save"]');
+    await expect(page.locator(".savebar .msg")).toContainText("Saved");
+    expect(await n()).toBe(before - 1);
+  });
   test("a new digest starts on today's date", async ({ page }) => {
     await open(page, "#/phage/p08/digest/new");
     await page.waitForSelector(".savebar");

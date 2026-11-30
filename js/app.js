@@ -298,7 +298,7 @@
   function toggleEnzyme(id, on) {
     const D = S.D, i = D.lanes.findIndex((L) => L.id === id);
     if (on && i < 0) D.lanes.push({ id, observed: "" });
-    if (!on && i >= 0) { if (D.saved.has(id) && S.role !== "owner") { S.msg = "A saved result can't be removed here; only an owner can remove one."; return; } D.lanes.splice(i, 1); }
+    if (!on && i >= 0) D.lanes.splice(i, 1);   // a saved result goes with it when the digest is saved
   }
   // ---------- enzyme presets: named lane lists (for example High GC, Low GC) shared by the lab ----------
   const layoutOf = (lanes) => lanes.map((L) => (L.sp === "ladder" ? "L" : L.sp === "uncut" ? "U" : L.id));
@@ -481,7 +481,6 @@
     const D = S.D;
     if (!D.lanes.some((L) => !L.sp) && !D.gelPath && !D.controlPath) { S.msg = "Nothing to save yet: pick at least one enzyme or add a gel image."; render(); return; }
     const gone = [...D.saved.keys()].filter((k) => !D.lanes.some((L) => L.id === k));
-    if (gone.length && S.role !== "owner") { S.msg = "A saved result can't be removed here; only an owner can remove one."; render(); return; }
     // A digest counts as checked once every enzyme lane has a result: there is no box to tick.
     const enz = D.lanes.filter((L) => !L.sp), done = enz.length > 0 && enz.every((L) => L.observed);
     if (done !== !!D.checked) { D.checked = done; if (!done) D.checkedAt = null; }
