@@ -528,21 +528,31 @@
     S.busy = ""; render();
     return ok;
   }
-  // Review mode: tick "checked", save, and open the next digest that still needs checking (phages in name order).
-  async function saveAndNext() {
-    const cur = S.phage.phage_id, curId = S.D.id;
-    // The order and filters of the Phages tab, read before saving: once checked, this phage may no longer pass a "need checking" filter
+  // Previous / Next: the phages of the Phages tab, in its order and with its filters.
+  function phageOrder() {
     let order = listRows();
-    if (!order.some((p) => p.phage_id === cur)) order = [S.phage].concat(order);
-    const filtered = order.length < S.catalog.length;
-    if (!(await save())) return;
-    const start = Math.max(0, order.findIndex((p) => p.phage_id === cur));
-    for (let k = 0; k < order.length; k++) {
-      const p = order[(start + k) % order.length];
-      const x = (S.digestIndex.get(p.phage_id) || []).find((d) => !d.results_checked && d.restriction_digest_experiment_id !== curId);
-      if (x) { location.hash = `#/phage/${p.phage_id}/digest/${x.restriction_digest_experiment_id}`; return; }
+    if (S.phage && !order.some((p) => p.phage_id === S.phage.phage_id)) order = [S.phage].concat(order);   // a phage the filters hide still has neighbours
+    return order;
+  }
+  function phageNeighbour(dir) {
+    const order = phageOrder(), i = order.findIndex((p) => p.phage_id === S.phage.phage_id);
+    return order[i + dir] || null;
+  }
+  // From a digest: save if anything changed, then open the previous or next stop. A stop is a digest, or the phage's own page when it has none yet.
+  async function saveAndStep(dir) {
+    const D = S.D, cur = S.phage.phage_id;
+    const order = phageOrder();          // read before saving: once checked, this phage may no longer pass a "need checking" filter
+    const stops = [];
+    for (const p of order) {
+      const ds = S.digestIndex.get(p.phage_id) || [];
+      if (ds.length) for (const d of ds) stops.push([p.phage_id, d.restriction_digest_experiment_id]); else stops.push([p.phage_id, ""]);
     }
-    S.msg = filtered ? "Saved. No other digest in the Phages tab's current list needs checking; clear its filters to see the rest." : "Saved. Every digest has now been checked."; render();
+    let i = stops.findIndex((t) => t[1] === D.id);
+    if (i < 0) { const mine = stops.map((t, k) => (t[0] === cur ? k : -1)).filter((k) => k >= 0); i = dir > 0 ? mine[mine.length - 1] : mine[0]; }   // a digest not saved yet
+    if (isDirty() && !(await save())) return;
+    const t = stops[i + dir];
+    if (!t) { S.msg = `${S.msg && S.msg.startsWith("Saved") ? "Saved. " : ""}This is the ${dir > 0 ? "last" : "first"} phage in the Phages tab's list.`; render(); return; }
+    location.hash = t[1] ? `#/phage/${t[0]}/digest/${t[1]}` : `#/phage/${t[0]}`;
   }
   async function deleteDigest() {
     const D = S.D, pid = S.phage.phage_id;
@@ -1267,8 +1277,9 @@
   // Phages of hosts other than Staphylococcus are usually listed on PhagesDB under their own name (accents dropped).
   const phagesdbUrl = (p) => { const n = String(p.phage_name || "").normalize("NFKD").replace(/[\u0300-\u036f]/g, "").trim(); return n && !/^staphylococcus/i.test(String(p.host_genus || "").trim()) ? `https://phagesdb.org/phages/${encodeURIComponent(n)}/` : ""; };
   function viewPhage() {
-    const p = S.phage, pdb = phagesdbUrl(p);
-    return `<p><a href="#/">← All phages</a></p>
+    const p = S.phage, pdb = phagesdbUrl(p), prev = phageNeighbour(-1), next = phageNeighbour(1);
+    const nb = (q, label, cls) => (q ? `<a class="btn mini ${cls}" href="#/phage/${q.phage_id}" title="${esc(q.phage_name)} (ID ${esc(labId(q))}), in the order and with the filters of the Phages tab">${label}</a>` : `<span class="btn mini off ${cls}">${label}</span>`);
+    return `<p class="pnav"><a href="#/">← All phages</a> ${nb(prev, "◀ Previous phage", "pprev")} ${nb(next, "Next phage ▶", "pnext")}</p>
       <div class="card"><div class="row phead"><h2>${pdb ? `<a class="pdb" href="${esc(pdb)}" target="_blank" rel="noopener" title="Open this phage's page on PhagesDB in a new tab (the page exists only if the phage is listed there)">${esc(p.phage_name)}<span class="ext">↗</span></a>` : esc(p.phage_name)} <span class="sub">ID ${esc(labId(p))}</span></h2>
         <span class="sub">${esc(hostOf(p))}${p.phagesdb_cluster ? " · Cluster " + esc(p.phagesdb_subcluster || p.phagesdb_cluster) : ""}${p.genome_length_bp ? " · " + fmt(p.genome_length_bp) + " bp" : " · no genome sequence yet"}</span></div>
       <div class="row"><label class="btn">+ Add a digest image (replicate experiment)<input type="file" accept="image/*,application/pdf,.pdf,.tif,.tiff" data-replicate hidden></label><span class="msg">${esc(S.busy || S.msg)}</span></div>
@@ -1445,7 +1456,7 @@
       <div class="savebar">
         <span>Did the control digest as expected? <span class="seg">${[["true", "Yes"], ["false", "No"], ["none", "No control"]].map((o) => `<button data-control="${o[0]}" class="${String(D.control) === o[0] ? "on" : ""}">${o[1]}</button>`).join("")}</span></span>
         <button class="primary" data-act="save"${S.busy ? " disabled" : ""}>Save</button>
-        <button data-act="savenext"${S.busy ? " disabled" : ""} title="Saves, then opens the next digest that still needs results, in the order and with the filters of the Phages tab">Save and next ▶</button>
+        <span class="stepper"><button data-act="saveprev"${S.busy ? " disabled" : ""} title="Saves any changes, then opens the previous phage in the Phages tab's list (its order and filters)">◀ Previous</button><button data-act="savenext"${S.busy ? " disabled" : ""} title="Saves any changes, then opens the next phage in the Phages tab's list (its order and filters)">Next ▶</button></span>
         <button data-act="cancel"${S.busy ? " disabled" : ""} title="Leaves this digest without saving; anything changed since the last save is dropped">Cancel</button>
         ${!D.isNew && (S.role === "owner" || S.role === "editor" || (S.role === "student" && S.user && D.createdBy === S.user.id)) ? (D.delAsk ? `<span class="t-bad">Delete this digest and all its results?</span><button data-act="delyes"${S.busy ? " disabled" : ""}>Yes, delete</button><button data-act="delno">No</button>` : '<button data-act="del" title="Removes this digest, its results and its uploaded images. This cannot be undone.">Delete digest</button>') : ""}
         <span class="msg">${esc(S.busy || S.msg || (enz.length ? `${D.lanes.length} lane${D.lanes.length === 1 ? "" : "s"} · ${enz.length} enzyme${enz.length === 1 ? "" : "s"}${unset ? ` · ${unset} without a result` : ""}` : ""))}</span></div>
@@ -1637,7 +1648,8 @@
     const D = S.D;
     if (!D) return;
     if (t.dataset.act === "save") { save(); return; }
-    if (t.dataset.act === "savenext") { saveAndNext(); return; }
+    if (t.dataset.act === "savenext") { saveAndStep(1); return; }
+    if (t.dataset.act === "saveprev") { saveAndStep(-1); return; }
     if (t.dataset.act === "topo") { setTopology(!!t.dataset.circ); return; }
     if (t.dataset.act === "cancel") { guardOff = true; S.D = null; S.msg = ""; location.hash = `#/phage/${S.phage.phage_id}`; return; }   // Cancel is the answer, so no second question
     if (t.dataset.act === "del") { D.delAsk = true; render(); return; }

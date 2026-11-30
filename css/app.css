@@ -215,3 +215,7 @@ table.results th.un .unname{display:block;font-weight:600;padding:3px 0}
 .note.nouncut{background:#f6f7f9;border:1px solid var(--line);color:var(--sub)}
 .note.nouncut button.mini{margin-left:6px;width:auto;padding:1px 8px}
 .unwhy button.whytog{width:auto;padding:1px 8px;margin-left:6px}
+.pnav{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.pnav .btn.mini{padding:2px 10px;font-size:12.5px;text-decoration:none}
+.pnav .btn.off{opacity:.4;cursor:default;pointer-events:none}
+.savebar .stepper{display:inline-flex;gap:4px}
