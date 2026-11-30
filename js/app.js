@@ -480,6 +480,9 @@
     if (!D.lanes.some((L) => !L.sp) && !D.gelPath && !D.controlPath) { S.msg = "Nothing to save yet: pick at least one enzyme or add a gel image."; render(); return; }
     const gone = [...D.saved.keys()].filter((k) => !D.lanes.some((L) => L.id === k));
     if (gone.length && S.role !== "owner") { S.msg = "A saved result can't be removed here; only an owner can remove one."; render(); return; }
+    // A digest counts as checked once every enzyme lane has a result: there is no box to tick.
+    const enz = D.lanes.filter((L) => !L.sp), done = enz.length > 0 && enz.every((L) => L.observed);
+    if (done !== !!D.checked) { D.checked = done; if (!done) D.checkedAt = null; }
     S.busy = "Saving…"; render();
     let ok = false;
     try {
@@ -531,7 +534,6 @@
     let order = listRows();
     if (!order.some((p) => p.phage_id === cur)) order = [S.phage].concat(order);
     const filtered = order.length < S.catalog.length;
-    S.D.checked = true;
     if (!(await save())) return;
     const start = Math.max(0, order.findIndex((p) => p.phage_id === cur));
     for (let k = 0; k < order.length; k++) {
@@ -594,7 +596,7 @@
     const pager = `<div class="row pager"><label class="check">Search <input class="lq" data-lf="q" value="${esc(F.q || "")}" placeholder="name, lab ID, host or cluster" title="Finds the text anywhere in the phage name, lab ID, host or cluster. The filter boxes under the headings narrow one column at a time."></label>
       <label class="check" title="How tall the list is. Every phage is in the list; scroll to see the rest.">Rows shown <select data-lrows>${ROWS_SHOWN.map((o) => selOpt(o[0], o[1], S.rows)).join("")}</select></label>
       <span class="sub"><b>${fmt(rows.length)}</b> of ${fmt(S.catalog.length)} phages</span>
-      <button data-act="checknext"${todo ? "" : " disabled"} title="Opens the first digest in this list that still needs checking; from there, 'Checked: save and next' walks down the list">Check next digest ▶</button><span class="sub">${fmt(todo)} to check in this list</span>
+      <button data-act="checknext"${todo ? "" : " disabled"} title="Opens the first digest in this list that still needs checking; from there, 'Save and next' walks down the list">Check next digest ▶</button><span class="sub">${fmt(todo)} to check in this list</span>
       ${Object.values(F).some(Boolean) ? '<button data-act="clearfilters">Clear filters</button>' : ""}</div>`;
     return `<div class="card"><h2>Phages</h2>${pager}
       <div class="tablescroll listbox" data-fit="${S.rows}" data-keep="list"><table class="list sortable"><thead><tr>${LIST_COLS.map((c) => th(c[0], c[1])).join("")}${th("genome", "Genome (bp)")}${th("image", "Digest image")}${th("digest", "Restriction digests")}</tr>
@@ -1439,10 +1441,10 @@
       ${ctl
         ? `<details class="sec" data-sec="ctl"${openCtl ? " open" : ""}><summary><b>Control image and control DNA</b> <span class="sub">${[D.controlPath ? "control image added" : "no control image", esc(k.dnaName)].join(" · ")}</span></summary>${controlDetails()}</details>`
         : `<details class="sec" data-sec="gel"${openGel ? " open" : ""}><summary><b>Gel image and date</b> <span class="sub">${[D.date || "no date", k.ownImg ? "own gel image" : k.img ? `gel from ${srcName(k.img)}` : "no gel image"].join(" · ")}</span></summary>${gelDetails()}</details>`}
-      <div class="savebar"><label class="check" title="Tick once the results above have been checked against the gel image"><input type="checkbox" data-chk${D.checked ? " checked" : ""}>Results checked against the gel</label>
+      <div class="savebar">
         <span>Did the control digest as expected? <span class="seg">${[["true", "Yes"], ["false", "No"], ["none", "No control"]].map((o) => `<button data-control="${o[0]}" class="${String(D.control) === o[0] ? "on" : ""}">${o[1]}</button>`).join("")}</span></span>
         <button class="primary" data-act="save"${S.busy ? " disabled" : ""}>Save</button>
-        <button data-act="savenext"${S.busy ? " disabled" : ""} title="Ticks 'Results checked', saves, and opens the next digest that still needs checking, in the order and with the filters of the Phages tab">Checked: save and next ▶</button>
+        <button data-act="savenext"${S.busy ? " disabled" : ""} title="Saves, then opens the next digest that still needs results, in the order and with the filters of the Phages tab">Save and next ▶</button>
         <button data-act="cancel"${S.busy ? " disabled" : ""} title="Leaves this digest without saving; anything changed since the last save is dropped">Cancel</button>
         ${S.role === "owner" && !D.isNew ? (D.delAsk ? `<span class="t-bad">Delete this digest and all its results?</span><button data-act="delyes"${S.busy ? " disabled" : ""}>Yes, delete</button><button data-act="delno">No</button>` : '<button data-act="del" title="Owners only: removes this digest, its results and its uploaded images">Delete digest</button>') : ""}
         <span class="msg">${esc(S.busy || S.msg || (enz.length ? `${D.lanes.length} lane${D.lanes.length === 1 ? "" : "s"} · ${enz.length} enzyme${enz.length === 1 ? "" : "s"}${unset ? ` · ${unset} without a result` : ""}` : ""))}</span></div>

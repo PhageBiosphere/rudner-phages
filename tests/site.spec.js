@@ -85,7 +85,6 @@ test.describe("Digest page", () => {
     await page.keyboard.press("ArrowRight");
     await page.keyboard.press("2");                       // third enzyme: partial
     await page.locator("table.results thead th:not(.un)").nth(1).locator('[data-dir="1"]').click();   // move the first enzyme one place right
-    await page.check("[data-chk]");
     await page.click('[data-act="save"]');
     await expect(page.locator(".savebar .msg")).toContainText("Saved");
     const x = await db(page, `D.restriction_digest_experiments.find((e) => e.restriction_digest_experiment_id === "xp08")`);
@@ -98,7 +97,25 @@ test.describe("Digest page", () => {
     expect(rs.e1).toEqual(["Digestion", 3]);
     expect(rs.e2[0]).toBe("Partial digestion");
   });
-  test("Checked: save and next opens the next digest that needs checking", async ({ page }) => {
+  test("a digest counts as checked only when every enzyme has a result; there is no box to tick", async ({ page }) => {
+    await open(page, "#/");
+    await page.addInitScript(() => { const D = window.__DB__, i = D.restriction_digest_results.findIndex((r) => r.restriction_digest_experiment_id === "xp08"); D.restriction_digest_results.splice(i, 1); D.restriction_digest_experiments.find((e) => e.restriction_digest_experiment_id === "xp08").results_checked = true; });
+    await page.reload();
+    await page.evaluate(() => { location.hash = "#/phage/p08/digest/xp08"; });
+    await page.waitForSelector("table.results");
+    await expect(page.locator("[data-chk]")).toHaveCount(0);
+    await expect(page.locator('[data-act="savenext"]')).toHaveText("Save and next ▶");
+    await page.locator("table.results td.un button", { hasText: "1 band" }).click();
+    await page.click('[data-act="save"]');
+    await expect(page.locator(".savebar .msg")).toContainText("Saved");
+    const chk = () => db(page, `D.restriction_digest_experiments.find((e) => e.restriction_digest_experiment_id === "xp08").results_checked`);
+    expect(await chk()).toBe(false);                       // one enzyme still has no result
+    await page.locator("table.results button.call.unset").first().click();
+    await page.click('[data-act="save"]');
+    await expect(page.locator(".savebar .msg")).toContainText("Saved");
+    expect(await chk()).toBe(true);
+  });
+  test("Save and next opens the next digest that needs checking", async ({ page }) => {
     await open(page, "#/phage/p01/digest/xp01");
     await page.waitForSelector(".savebar");
     await expect(page.locator("h2 .prog")).toContainText("1 of 11 digests checked");
@@ -502,7 +519,7 @@ test.describe("Genome upload and checking order", () => {
     await expect(page.locator(".card > p.sub").first()).toContainText("circular.");
   });
 
-  test("Checked: save and next follows the order and filters of the Phages tab", async ({ page }) => {
+  test("Save and next follows the order and filters of the Phages tab", async ({ page }) => {
     await open(page, "#/");
     await page.selectOption('select[data-lf="digest"]', "tocheck");
     // the list starts with the newest lab ID first
