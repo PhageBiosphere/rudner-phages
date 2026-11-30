@@ -172,7 +172,7 @@ test.describe("Digest page", () => {
     expect(asked).toBe(0);
     expect(await db(page, `D.restriction_digest_results.find((r) => r.restriction_digest_experiment_id === "xp08" && r.restriction_enzyme_id === "e0").observed_result`)).toBe("Digestion");
   });
-  test("an owner can delete a digest; other roles are not offered the button", async ({ page, browser }) => {
+  test("an editor can delete a digest; a student only one they created", async ({ page, browser }) => {
     await open(page, "#/phage/p09/digest/xp09");
     await page.click('[data-act="del"]');
     await page.click('[data-act="delyes"]');
@@ -182,7 +182,18 @@ test.describe("Digest page", () => {
     await open(other, "#/phage/p08/digest/xp08", "student");
     await other.waitForSelector(".savebar");
     await expect(other.locator('[data-act="del"]')).toHaveCount(0);
+    await other.addInitScript(() => { window.__DB__.restriction_digest_experiments.find((e) => e.restriction_digest_experiment_id === "xp08").created_by = "u1"; });
+    await other.reload();
+    await other.waitForSelector(".savebar");
+    await expect(other.locator('[data-act="del"]')).toHaveCount(1);
     await other.close();
+    const ed = await browser.newPage();
+    await open(ed, "#/phage/p07/digest/xp07", "editor");
+    await ed.waitForSelector(".savebar");
+    await ed.click('[data-act="del"]');
+    await ed.click('[data-act="delyes"]');
+    await expect(ed).toHaveURL(/#\/phage\/p07$/);
+    await ed.close();
   });
   test("a preset fills in the lanes", async ({ page }) => {
     await open(page, "#/phage/p11/digest/new");

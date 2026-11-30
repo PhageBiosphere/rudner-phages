@@ -260,7 +260,7 @@
   function openDigest(expId) {
     const x = expId === "new" ? null : S.digests.find((d) => d.restriction_digest_experiment_id === expId);
     const D = {
-      id: x ? x.restriction_digest_experiment_id : uuid(), isNew: !x,
+      id: x ? x.restriction_digest_experiment_id : uuid(), isNew: !x, createdBy: (x && x.created_by) || null,
       date: (x && x.experiment_date) || "", ladder: (x && x.ladder) || "",
       control: x ? (x.no_control ? "none" : x.positive_control_passed) : null,   // true, false, "none" (no control was run) or null (not answered)
       controlName: (x && x.control_name) || "Lambda DNA",
@@ -1447,7 +1447,7 @@
         <button class="primary" data-act="save"${S.busy ? " disabled" : ""}>Save</button>
         <button data-act="savenext"${S.busy ? " disabled" : ""} title="Saves, then opens the next digest that still needs results, in the order and with the filters of the Phages tab">Save and next ▶</button>
         <button data-act="cancel"${S.busy ? " disabled" : ""} title="Leaves this digest without saving; anything changed since the last save is dropped">Cancel</button>
-        ${S.role === "owner" && !D.isNew ? (D.delAsk ? `<span class="t-bad">Delete this digest and all its results?</span><button data-act="delyes"${S.busy ? " disabled" : ""}>Yes, delete</button><button data-act="delno">No</button>` : '<button data-act="del" title="Owners only: removes this digest, its results and its uploaded images">Delete digest</button>') : ""}
+        ${!D.isNew && (S.role === "owner" || S.role === "editor" || (S.role === "student" && S.user && D.createdBy === S.user.id)) ? (D.delAsk ? `<span class="t-bad">Delete this digest and all its results?</span><button data-act="delyes"${S.busy ? " disabled" : ""}>Yes, delete</button><button data-act="delno">No</button>` : '<button data-act="del" title="Removes this digest, its results and its uploaded images. This cannot be undone.">Delete digest</button>') : ""}
         <span class="msg">${esc(S.busy || S.msg || (enz.length ? `${D.lanes.length} lane${D.lanes.length === 1 ? "" : "s"} · ${enz.length} enzyme${enz.length === 1 ? "" : "s"}${unset ? ` · ${unset} without a result` : ""}` : ""))}</span></div>
       </div>`;
   }
