@@ -233,3 +233,6 @@ button.clsbtn.on{background:var(--blue);border-color:var(--blue);color:#fff;font
 .savebar .stepper{align-items:center}
 .savebar .stepper .pos,.pnav .pos{font-size:12.5px;color:var(--sub);white-space:nowrap;padding:0 4px}
 @media (max-width:900px){.hsearch input{width:140px}}
+.gels label.gdate{margin:0 6px;font-weight:400}
+.gels label.gdate input{padding:2px 6px;font-size:12.5px}
+.ctlhead{gap:12px;align-items:center;margin:6px 0}

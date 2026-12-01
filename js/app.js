@@ -476,7 +476,7 @@
       let dated = "";
       if (kind === "gel" && (!D.date || D.date === D.autoDate)) {   // no date, or only the stand-in "today": the gel file's own date is the better guess
         D.date = fileDay(file); D.autoDate = null;
-        dated = ` Date set to ${D.date} from the file; change it under "Gel image and date" if it is wrong.`;
+        dated = ` Date set to ${D.date} from the file; change it beside the gel image if it is wrong.`;
       }
       const note = `Image uploaded (${r.w} × ${r.h}, ${Math.round(r.blob.size / 1024)} KB).${pdfNote(r)}`;
       // Save straight away: an uploaded image that is not saved with its digest is lost when the page is left.
@@ -1428,7 +1428,7 @@
       ${above || ""}
       <div class="two gels" id="gels">
         ${S.guide.on ? `<div class="guide" id="guide" style="top:${S.guide.y}px" title="Drag up or down to compare band positions"><span>drag</span></div>` : ""}
-        <div><b>${k.title}</b>${from} <label class="btn mini" title="JPEG, PNG, TIFF or PDF. A TIFF, or a PDF's first page, is turned into an image.">${k.ownImg ? "Replace image" : k.ctl ? "Add a control digest image" : "Add a lab digest image"}<input type="file" accept="image/jpeg,image/png,image/webp,image/tiff,application/pdf,.pdf,.tif,.tiff" data-upload="${k.ctl ? "control" : "gel"}" hidden></label>${k.img ? ` <span class="zoomctl"><button class="mini" data-zoom="-1"${S.zoom.k > 1 ? "" : " disabled"} title="Zoom out">−</button><span class="sub">${Math.round(S.zoom.k * 100)}%</span><button class="mini" data-zoom="1"${S.zoom.k < 5 ? "" : " disabled"} title="Zoom in; then drag the image to move it">+</button><button class="mini" data-zoom="0"${S.zoom.k > 1 ? "" : " disabled"}>reset</button></span>
+        <div><b>${k.title}</b>${from}${k.ctl ? "" : ` <label class="check gdate" title="The day the gel was run. A new digest takes the date of its gel file; change it here if that is wrong.">Date <input type="date" data-f="date" value="${esc(D.date)}"></label>`} <label class="btn mini" title="JPEG, PNG, TIFF or PDF. A TIFF, or a PDF's first page, is turned into an image.">${k.ownImg ? "Replace image" : k.ctl ? "Add a control digest image" : "Add a lab digest image"}<input type="file" accept="image/jpeg,image/png,image/webp,image/tiff,application/pdf,.pdf,.tif,.tiff" data-upload="${k.ctl ? "control" : "gel"}" hidden></label>${k.img ? ` <span class="zoomctl"><button class="mini" data-zoom="-1"${S.zoom.k > 1 ? "" : " disabled"} title="Zoom out">−</button><span class="sub">${Math.round(S.zoom.k * 100)}%</span><button class="mini" data-zoom="1"${S.zoom.k < 5 ? "" : " disabled"} title="Zoom in; then drag the image to move it">+</button><button class="mini" data-zoom="0"${S.zoom.k > 1 ? "" : " disabled"}>reset</button></span>
           <div class="zoomwrap${S.zoom.k > 1 ? " zoomed" : ""}">${picture(k.img, k.title, "big", ` draggable="false" style="transform:translate(${S.zoom.x}px,${S.zoom.y}px) scale(${S.zoom.k})"`)}</div>` : `<div class="empty">${empty}</div>`}
           ${k.img ? `<p class="tiny"><a href="${esc(k.img)}" target="_blank" rel="noopener">${needsConvert(k.img) ? `Open the original ${kindOf(k.img)}` : "Open the image"}</a>${!k.ctl && D.gelOriginal ? ` · <a href="${esc(D.gelOriginal)}" target="_blank" rel="noopener">full-size original</a> (lab members only)` : ""}${k.ctl && D.controlOriginal ? ` · <a href="${esc(D.controlOriginal)}" target="_blank" rel="noopener">full-size original</a> (lab members only)` : ""}</p>` : ""}</div>
         <div><b>Virtual digest</b> <span class="sub">${esc(k.dnaName)}, from the DNA sequence, same lane order</span><div id="vgel">${k.seq ? virtualGel(kind) : `<div class="empty">${esc(noSeq)}</div>`}</div></div>
@@ -1436,10 +1436,7 @@
   }
   function gelDetails() {
     const D = S.D;
-    return `<div class="row fields">
-        <label>Date of the digest<input type="date" data-f="date" value="${esc(D.date)}"></label>
-      </div>
-      ${imageBox("gel", "Lab digest image", D.gelPath, D.legacyGelUrl || phageGel())}
+    return `${imageBox("gel", "Lab digest image", D.gelPath, D.legacyGelUrl || phageGel())}
       <label class="full">Link to the full-size original (SharePoint / OneDrive) <span class="sub">— lab members only</span><input type="url" data-f="gelOriginal" value="${esc(D.gelOriginal)}" placeholder="https://…"></label>`;
   }
   function controlDetails() {
@@ -1461,15 +1458,18 @@
       <div class="card"><h2>${D.isNew ? "New digest" : "Digest"} · ${esc(p.phage_name)} <span class="sub">${esc(D.date || "")}</span> <span class="sub prog" title="Digests whose results have been checked against the gel, out of all digests in the database">${(() => { const a = [...S.digestIndex.values()].flat(); return a.length ? `· ${a.filter((x) => x.results_checked).length} of ${a.length} digests checked` : ""; })()}</span></h2>
       ${genomeBox()}
       <details class="sec" data-sec="enz"${openEnz ? " open" : ""}><summary><b>Enzymes and lane order:</b> ${D.lanes.length ? `${esc(D.lanes.map(laneName).join(", "))} <span class="sub">(change)</span>` : '<span class="sub">tick the lanes on the gel and put them in order</span>'}</summary>${enzymePicker()}</details>
-      <div class="tabs">${tab("digest", "Digest", enz.length ? (unset ? `${enz.length - unset}/${enz.length}` : "✓") : "")}${tab("control", "Control", hasControl ? (cunset ? `${enz.length - cunset}/${enz.length}` : "✓") : "optional")}</div>
+      ${ctl ? '<div class="row ctlhead"><button data-tab="digest">← Back to the digest</button><b>Control digest</b></div>' : ""}
       ${ctl ? `<p class="sub">The control uses the same enzymes and lane order as the digest. It shows whether the enzymes and conditions worked, using a DNA known to cut (${esc(k.dnaName)}).</p>` : ""}
       ${gelPair(S.tab, `<h4>${ctl ? "Control result for each enzyme" : "Result for each enzyme"}${ctl && enz.length ? ' <button class="mini" data-act="ctlall" title="The expected result: every enzyme cuts the control DNA">Set all to ✓ digests</button> <button class="mini" data-act="ctlclear">Clear all</button>' : ""}</h4>
       ${laneStrip(S.tab)}
       ${!ctl && anyBlocked && D.control !== true ? `<div class="note bad">A lane is <b>blocked</b> (${S.genome && S.genome.seq ? "the genome has sites but the gel shows no cut" : "the gel shows no cut; with no genome sequence it is presumed blocked"}). ${D.control === "none" ? "No control was run, so the blocked result stays provisional: there is no proof the enzyme was working." : "Blocked results are only counted when the control digested as expected: answer that beside Save."}</div>` : ""}`)}
       ${ctl
         ? `<details class="sec" data-sec="ctl"${openCtl ? " open" : ""}><summary><b>Control image and control DNA</b> <span class="sub">${[D.controlPath ? "control image added" : "no control image", esc(k.dnaName)].join(" · ")}</span></summary>${controlDetails()}</details>`
-        : `<details class="sec" data-sec="gel"${openGel ? " open" : ""}><summary><b>Gel image and date</b> <span class="sub">${[D.date || "no date", k.ownImg ? "own gel image" : k.img ? `gel from ${srcName(k.img)}` : "no gel image"].join(" · ")}</span></summary>${gelDetails()}</details>
-          <details class="sec" data-sec="ctl"${(S.open.ctl == null ? !!D.controlPath : S.open.ctl) ? " open" : ""}><summary><b>Control image</b> <span class="sub">${D.controlPath ? "control image added" : "no control image"} · results for the control are entered on the Control tab</span></summary>${imageBox("control", "Control digest image", D.controlPath, "")}</details>`}
+        : `<details class="sec" data-sec="gel"${openGel ? " open" : ""}><summary><b>Gel image</b> <span class="sub">${[k.ownImg ? "own gel image" : k.img ? `gel from ${srcName(k.img)}` : "no gel image"].join(" · ")}</span></summary>${gelDetails()}</details>
+          <details class="sec" data-sec="ctl"${(S.open.ctl == null ? true : S.open.ctl) ? " open" : ""}><summary><b>Control</b> <span class="sub">${[D.controlPath ? "control image added" : "no control image", enz.length && hasControl ? `${enz.length - cunset} of ${enz.length} control results` : "optional"].join(" · ")}</span></summary>
+            <p class="sub">A control digest uses a DNA known to cut, on the same enzymes and lane order. It shows whether the enzymes worked.</p>
+            ${imageBox("control", "Control digest image", D.controlPath, "")}
+            <div class="row"><button data-tab="control" title="Opens the control gel beside its virtual digest, to record a result for each enzyme and to choose the control DNA">Record the control result for each enzyme ▸</button></div></details>`}
       <div class="savebar">
         <span>Did the control digest as expected? <span class="seg">${[["true", "Yes"], ["false", "No"], ["none", "No control"]].map((o) => `<button data-control="${o[0]}" class="${String(D.control) === o[0] ? "on" : ""}">${o[1]}</button>`).join("")}</span></span>
         <button class="primary" data-act="save"${S.busy ? " disabled" : ""}>Save</button>

@@ -318,9 +318,14 @@ test.describe("Digest page", () => {
     expect(x.gel_image_path).toMatch(/^p08\/xp08\/gel-\d+\.jpg$/);      // no click on Save was needed
     expect(x.experiment_date).toMatch(/^\d{4}-\d\d-\d\d$/);
     const sec = page.locator('details[data-sec="ctl"]');
-    await expect(sec.locator("summary")).toContainText("Control image");
-    await sec.locator("summary").click();
-    await expect(sec.locator('input[data-upload="control"]')).toHaveCount(1);
+    await expect(sec.locator("summary")).toContainText("Control");
+    await expect(sec.locator('input[data-upload="control"]')).toBeAttached();      // open by default, under the digest image
+    await expect(page.locator("#gels label.gdate input[data-f='date']")).toBeVisible();   // the date sits in the gel image's header
+    await expect(page.locator(".tabs")).toHaveCount(0);                              // no separate Control tab to miss
+    await sec.locator('button[data-tab="control"]').click();
+    await expect(page.locator("h4")).toContainText("Control result for each enzyme");
+    await page.click('.ctlhead button[data-tab="digest"]');
+    await expect(page.locator("h4")).toContainText("Result for each enzyme");
   });
   test("a gel added from the phage page dates its digest from the file", async ({ page }) => {
     await open(page, "#/phage/p08");
