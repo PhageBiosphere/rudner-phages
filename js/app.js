@@ -471,7 +471,18 @@
       const up = await sb.storage.from(CFG.IMAGE_BUCKET).upload(path, r.blob, { contentType: "image/jpeg", upsert: false });
       if (up.error) throw up.error;
       if (kind === "gel") D.gelPath = path; else if (kind === "control") D.controlPath = path; else D.virtualPath = path;
-      S.msg = `Image uploaded (${r.w} × ${r.h}, ${Math.round(r.blob.size / 1024)} KB).${pdfNote(r)} Save to keep it with this digest.`;
+      // A gel with no date takes the date of its file (a guess the user can correct), so a digest is never left undated.
+      let dated = "";
+      if (kind === "gel" && !D.date) {
+        const t = new Date(file.lastModified || Date.now()), pad = (n) => String(n).padStart(2, "0");
+        D.date = `${t.getFullYear()}-${pad(t.getMonth() + 1)}-${pad(t.getDate())}`;
+        dated = ` Date set to ${D.date} from the file; change it under "Gel image and date" if it is wrong.`;
+      }
+      const note = `Image uploaded (${r.w} × ${r.h}, ${Math.round(r.blob.size / 1024)} KB).${pdfNote(r)}`;
+      // Save straight away: an uploaded image that is not saved with its digest is lost when the page is left.
+      S.busy = "";
+      const ok = await save();
+      S.msg = ok ? `${note} Saved with this digest.${dated}` : `${note} ${S.msg}`;
     } catch (err) { S.msg = err.message || String(err); }
     S.busy = ""; render();
   }
@@ -1457,14 +1468,15 @@
       ${!ctl && anyBlocked && D.control !== true ? `<div class="note bad">A lane is <b>blocked</b> (${S.genome && S.genome.seq ? "the genome has sites but the gel shows no cut" : "the gel shows no cut; with no genome sequence it is presumed blocked"}). ${D.control === "none" ? "No control was run, so the blocked result stays provisional: there is no proof the enzyme was working." : "Blocked results are only counted when the control digested as expected: answer that beside Save."}</div>` : ""}`)}
       ${ctl
         ? `<details class="sec" data-sec="ctl"${openCtl ? " open" : ""}><summary><b>Control image and control DNA</b> <span class="sub">${[D.controlPath ? "control image added" : "no control image", esc(k.dnaName)].join(" · ")}</span></summary>${controlDetails()}</details>`
-        : `<details class="sec" data-sec="gel"${openGel ? " open" : ""}><summary><b>Gel image and date</b> <span class="sub">${[D.date || "no date", k.ownImg ? "own gel image" : k.img ? `gel from ${srcName(k.img)}` : "no gel image"].join(" · ")}</span></summary>${gelDetails()}</details>`}
+        : `<details class="sec" data-sec="gel"${openGel ? " open" : ""}><summary><b>Gel image and date</b> <span class="sub">${[D.date || "no date", k.ownImg ? "own gel image" : k.img ? `gel from ${srcName(k.img)}` : "no gel image"].join(" · ")}</span></summary>${gelDetails()}</details>
+          <details class="sec" data-sec="ctl"${(S.open.ctl == null ? !!D.controlPath : S.open.ctl) ? " open" : ""}><summary><b>Control image</b> <span class="sub">${D.controlPath ? "control image added" : "no control image"} · results for the control are entered on the Control tab</span></summary>${imageBox("control", "Control digest image", D.controlPath, "")}</details>`}
       <div class="savebar">
         <span>Did the control digest as expected? <span class="seg">${[["true", "Yes"], ["false", "No"], ["none", "No control"]].map((o) => `<button data-control="${o[0]}" class="${String(D.control) === o[0] ? "on" : ""}">${o[1]}</button>`).join("")}</span></span>
         <button class="primary" data-act="save"${S.busy ? " disabled" : ""}>Save</button>
         <span class="stepper"><button data-act="saveprev"${S.busy ? " disabled" : ""} title="Saves any changes, then opens the previous phage in the Phages tab's list (its order and filters). Keyboard: Ctrl + ←">◀ Previous</button><span class="pos" title="This phage's place in the Phages tab's list">${phagePos()}</span><button data-act="savenext"${S.busy ? " disabled" : ""} title="Saves any changes, then opens the next phage in the Phages tab's list (its order and filters). Keyboard: Ctrl + →">Next ▶</button></span>
         <button data-act="cancel"${S.busy ? " disabled" : ""} title="Leaves this digest without saving; anything changed since the last save is dropped">Cancel</button>
         ${!D.isNew && (S.role === "owner" || S.role === "editor" || (S.role === "student" && S.user && D.createdBy === S.user.id)) ? (D.delAsk ? `<span class="t-bad">Delete this digest and all its results?</span><button data-act="delyes"${S.busy ? " disabled" : ""}>Yes, delete</button><button data-act="delno">No</button>` : '<button data-act="del" title="Removes this digest, its results and its uploaded images. This cannot be undone.">Delete digest</button>') : ""}
-        <span class="msg">${esc(S.busy || S.msg || (enz.length ? `${D.lanes.length} lane${D.lanes.length === 1 ? "" : "s"} · ${enz.length} enzyme${enz.length === 1 ? "" : "s"}${unset ? ` · ${unset} without a result` : ""}` : ""))}</span></div>
+        <span class="msg">${esc(S.busy || S.msg || (enz.length ? `${D.lanes.length} lane${D.lanes.length === 1 ? "" : "s"} · ${enz.length} enzyme${enz.length === 1 ? "" : "s"}${unset ? ` · ${unset} without a result` : ""}${!D.gelPath && !D.legacyGelUrl ? " · no gel image" : ""}${!D.date ? " · no date" : ""}${D.control !== "none" && !D.controlPath ? " · no control image" : ""}` : ""))}</span></div>
       </div>`;
   }
 

@@ -182,6 +182,7 @@ test.describe("Digest page", () => {
     await page.locator("body").click({ position: { x: 5, y: 300 } });
     await page.keyboard.press("Control+ArrowRight");
     await expect(page).toHaveURL(new RegExp(nextHref.replace("#", "#") + "$"));
+    await expect(page.locator(".pnav a.pprev")).toHaveAttribute("href", "#/phage/p08");   // the next phage's page has loaded
     await page.keyboard.press("Control+ArrowLeft");
     await expect(page).toHaveURL(/#\/phage\/p08$/);
     // the digest page shows the same position between Previous and Next
@@ -296,6 +297,24 @@ test.describe("Digest page", () => {
     await page.click('[data-act="save"]');
     await expect(page.locator(".savebar .msg")).toContainText("Saved");
     expect(await db(page, `D.restriction_digest_experiments.find((e) => e.restriction_digest_experiment_id === "xp08").gel_image_path`)).toMatch(/^p08\/xp08\/gel-\d+\.jpg$/);
+  });
+  test("an uploaded gel image is saved at once, dates an undated digest, and the control image has its own section", async ({ page }) => {
+    await open(page, "#/phage/p08/digest/xp08");
+    await page.waitForSelector("table.results");
+    await page.evaluate(() => { window.__DB__.restriction_digest_experiments.find((e) => e.restriction_digest_experiment_id === "xp08").experiment_date = null; });
+    await page.reload(); await page.waitForSelector("table.results");
+    await expect(page.locator(".savebar .msg")).toContainText("no gel image");
+    await expect(page.locator(".savebar .msg")).toContainText("no date");
+    await page.setInputFiles('#gels [data-upload="gel"]', path.join(__dirname, "fixtures", "gel.png"));
+    await expect(page.locator(".savebar .msg")).toContainText("Saved with this digest");
+    await expect(page.locator(".savebar .msg")).toContainText("Date set to");
+    const x = await db(page, `D.restriction_digest_experiments.find((e) => e.restriction_digest_experiment_id === "xp08")`);
+    expect(x.gel_image_path).toMatch(/^p08\/xp08\/gel-\d+\.jpg$/);      // no click on Save was needed
+    expect(x.experiment_date).toMatch(/^\d{4}-\d\d-\d\d$/);
+    const sec = page.locator('details[data-sec="ctl"]');
+    await expect(sec.locator("summary")).toContainText("Control image");
+    await sec.locator("summary").click();
+    await expect(sec.locator('input[data-upload="control"]')).toHaveCount(1);
   });
   test("a PDF can be added as a replicate image from the phage page", async ({ page }) => {
     await open(page, "#/phage/p08");
