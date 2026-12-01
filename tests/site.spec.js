@@ -126,11 +126,17 @@ test.describe("Digest page", () => {
     await expect(page.locator(".savebar .msg")).toContainText("Saved");
     expect(await n()).toBe(before - 1);
   });
-  test("a new digest starts on today's date", async ({ page }) => {
+  test("a new digest starts on today's date, then takes the date of its gel file", async ({ page }) => {
     await open(page, "#/phage/p08/digest/new");
     await page.waitForSelector(".savebar");
     const today = await page.evaluate(() => { const d = new Date(), z = (n) => String(n).padStart(2, "0"); return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}`; });
     await expect(page.locator('input[data-f="date"]')).toHaveValue(today);
+    // a gel image then gives the digest the file's own date
+    const fs = require("fs"), os = require("os"), old = path.join(os.tmpdir(), "old-gel.png");
+    fs.copyFileSync(path.join(__dirname, "fixtures", "gel.png"), old); fs.utimesSync(old, new Date("2026-10-15T12:00:00"), new Date("2026-10-15T12:00:00"));
+    await page.setInputFiles('#gels [data-upload="gel"]', old);
+    await expect(page.locator(".savebar .msg")).toContainText("Date set to 2026-10-15");
+    await expect(page.locator('input[data-f="date"]')).toHaveValue("2026-10-15");
     await page.evaluate(() => { location.hash = "#/phage/p08/digest/xp08"; });   // a digest that already has results keeps its own date
     await page.waitForSelector("table.results");
     const kept = await db(page, `D.restriction_digest_experiments.find((e) => e.restriction_digest_experiment_id === "xp08").experiment_date`);
@@ -315,6 +321,15 @@ test.describe("Digest page", () => {
     await expect(sec.locator("summary")).toContainText("Control image");
     await sec.locator("summary").click();
     await expect(sec.locator('input[data-upload="control"]')).toHaveCount(1);
+  });
+  test("a gel added from the phage page dates its digest from the file", async ({ page }) => {
+    await open(page, "#/phage/p08");
+    const fs = require("fs"), os = require("os"), old = path.join(os.tmpdir(), "old-gel2.png");
+    fs.copyFileSync(path.join(__dirname, "fixtures", "gel.png"), old); fs.utimesSync(old, new Date("2026-10-20T12:00:00"), new Date("2026-10-20T12:00:00"));
+    const n = await db(page, `D.restriction_digest_experiments.length`);
+    await page.setInputFiles("[data-replicate]", old);
+    await expect.poll(() => db(page, `D.restriction_digest_experiments.length`)).toBe(n + 1);
+    expect(await db(page, `D.restriction_digest_experiments[D.restriction_digest_experiments.length - 1].experiment_date`)).toBe("2026-10-20");
   });
   test("a PDF can be added as a replicate image from the phage page", async ({ page }) => {
     await open(page, "#/phage/p08");
