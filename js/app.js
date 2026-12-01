@@ -1416,18 +1416,18 @@
     const from = k.img && !k.ownImg ? ` <span class="sub">from ${srcName(k.img)}</span>` : "";
     const empty = k.ctl ? "No control digest image yet. Use <b>Add a control digest image</b> above (JPEG, PNG or PDF)." : "No lab digest image yet. Use <b>Add a lab digest image</b> above (JPEG, PNG or PDF).";
     const noSeq = k.ctl ? (S.control && S.control.error) || "Loading the control sequence…" : S.genome && S.genome.loading ? "Reading the genome…" : "No genome sequence yet, so no virtual digest. Results can still be recorded now and compared later.";
-    return `<div class="row tools">
-        <span class="gelopt"><label class="check">Ladder <select data-f="ladder" data-redraw><option value="">generic 1 kb</option>${CFG.LADDERS.concat(D.ladder && !CFG.LADDERS.includes(D.ladder) ? [D.ladder] : []).map((l) => `<option${l === D.ladder ? " selected" : ""}>${esc(l)}</option>`).join("")}</select></label></span>
-        <label class="check"><input type="checkbox" data-guide${S.guide.on ? " checked" : ""}>guide line</label>
-        <span class="dl">Download: <button class="mini" data-dl="lab"${k.img ? "" : " disabled"}>${k.ctl ? "control" : "lab"} digest</button><button class="mini" data-dl="virtual"${k.seq && D.lanes.length ? "" : " disabled"}>virtual digest</button><button class="mini" data-dl="both"${k.img && k.seq && D.lanes.length ? "" : " disabled"}>both together</button></span>
-      </div>
-      <details class="sec" data-sec="vopt"${S.open.vopt ? " open" : ""}><summary><b>Virtual digest display:</b> wells ${GEL_OPT.wells}px, height ${GEL_OPT.height}px, run time ${Math.round(GEL_OPT.run * 100)}%, labels <span class="sub">(change)</span></summary>
+    return `<details class="sec" data-sec="vopt"${S.open.vopt ? " open" : ""}><summary><b>Virtual digest display:</b> wells ${GEL_OPT.wells}px, height ${GEL_OPT.height}px, run time ${Math.round(GEL_OPT.run * 100)}%, labels <span class="sub">(change)</span></summary>
         <div class="row tools vopt">
         <span class="gelopt">Virtual digest: <label class="check" title="Moves the virtual digest down so its wells sit level with the wells in the lab image">wells <input type="range" min="0" max="400" step="2" value="${GEL_OPT.wells}" data-gelnum="wells"><output>${GEL_OPT.wells}px</output></label>
           <label class="check">height <input type="range" min="180" max="800" step="10" value="${GEL_OPT.height}" data-gelnum="height"><output>${GEL_OPT.height}px</output></label>
           <label class="check" title="A longer run moves the bands further down the gel; small fragments run off the end">run time <input type="range" min="40" max="250" step="5" value="${Math.round(GEL_OPT.run * 100)}" data-gelnum="run"><output>${Math.round(GEL_OPT.run * 100)}%</output></label></span>
         ${gelOptBar()}
         </div></details>
+      <div class="row tools">
+        <span class="gelopt"><label class="check">Ladder <select data-f="ladder" data-redraw><option value="">generic 1 kb</option>${CFG.LADDERS.concat(D.ladder && !CFG.LADDERS.includes(D.ladder) ? [D.ladder] : []).map((l) => `<option${l === D.ladder ? " selected" : ""}>${esc(l)}</option>`).join("")}</select></label></span>
+        <label class="check"><input type="checkbox" data-guide${S.guide.on ? " checked" : ""}>guide line</label>
+        <span class="dl">Download: <button class="mini" data-dl="lab"${k.img ? "" : " disabled"}>${k.ctl ? "control" : "lab"} digest</button><button class="mini" data-dl="virtual"${k.seq && D.lanes.length ? "" : " disabled"}>virtual digest</button><button class="mini" data-dl="both"${k.img && k.seq && D.lanes.length ? "" : " disabled"}>both together</button></span>
+      </div>
       ${above || ""}
       <div class="two gels" id="gels">
         ${S.guide.on ? `<div class="guide" id="guide" style="top:${S.guide.y}px" title="Drag up or down to compare band positions"><span>drag</span></div>` : ""}
