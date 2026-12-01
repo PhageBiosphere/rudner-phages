@@ -236,3 +236,4 @@ button.clsbtn.on{background:var(--blue);border-color:var(--blue);color:#fff;font
 .gels label.gdate{margin:0 6px;font-weight:400}
 .gels label.gdate input{padding:2px 6px;font-size:12.5px}
 .ctlhead{gap:12px;align-items:center;margin:6px 0}
+.row.tools.vopt{margin:0;padding:8px 12px}
