@@ -327,6 +327,23 @@ test.describe("Digest page", () => {
     await page.click('.ctlhead button[data-tab="digest"]');
     await expect(page.locator("h4")).toContainText("Result for each enzyme");
   });
+  test("the control can be marked as being on the lab gel image, and the control screen then shows that image", async ({ page }) => {
+    await open(page, "#/phage/p08/digest/xp08");
+    await page.waitForSelector("table.results");
+    await page.setInputFiles('#gels [data-upload="gel"]', path.join(__dirname, "fixtures", "gel.png"));
+    await expect(page.locator(".savebar .msg")).toContainText("Saved with this digest");
+    const sec = page.locator('details[data-sec="ctl"]');
+    if (!(await sec.evaluate((d) => d.open))) await sec.locator("summary").click();
+    await sec.locator('[data-ctlsame="1"]').click();
+    await expect(sec.locator("summary")).toContainText("control is on the lab gel image");
+    await expect(sec.locator('input[data-upload="control"]')).toHaveCount(0);
+    await page.click('[data-act="save"]');
+    await expect(page.locator(".savebar .msg")).toContainText("Saved");
+    expect(await db(page, `D.restriction_digest_experiments.find((e) => e.restriction_digest_experiment_id === "xp08").control_on_same_gel`)).toBe(true);
+    await sec.locator('button[data-tab="control"]').click();
+    await expect(page.locator("#gels img").first()).toHaveAttribute("src", /p08\/xp08\/gel-\d+\.jpg/);
+    await expect(page.locator("#gels label.btn", { hasText: "Add a separate control image" })).toBeVisible();
+  });
   test("a gel added from the phage page dates its digest from the file", async ({ page }) => {
     await open(page, "#/phage/p08");
     const fs = require("fs"), os = require("os"), old = path.join(os.tmpdir(), "old-gel2.png");
