@@ -288,6 +288,21 @@ test.describe("Digest page", () => {
     await expect(page.locator("table.results tbody tr").nth(1).locator("td:not(.un)").first()).toContainText("1 cut");   // BamHI
     expect(await page.evaluate(() => [...window.__FILES__.keys()])).toEqual(["genome-fasta/p08.fasta"]);
   });
+  test("a new digest on a sequenced phage starts with the 2026-TMM-G/C list, and the control's virtual digest is under the digest image", async ({ page }) => {
+    await open(page, "#/");
+    await page.addInitScript(() => { window.__DB__.restriction_enzyme_presets.push({ restriction_enzyme_preset_id: "preTMM", preset_name: "2026-TMM-G/C", lane_layout: ["L", "U", "e0", "e4"] }); });
+    await page.reload();
+    await page.waitForSelector("table.list tbody tr");
+    await page.evaluate(() => { location.hash = "#/phage/p08/digest/new"; });
+    await page.waitForSelector(".savebar");
+    await expect(page.locator("table.results")).toHaveCount(0);                    // no sequence yet: no list is applied
+    await expect(page.locator('details[data-sec="ctl"] .ctlvirt')).toContainText("Lambda DNA");
+    const fasta = ">test genome\n" + "ACGT".repeat(300) + "GGATCC" + "ACGT".repeat(300) + "\n";
+    await page.setInputFiles("[data-genomeup]", { name: "p08.fasta", mimeType: "text/plain", buffer: Buffer.from(fasta) });
+    await expect(page.locator("table.results thead th:not(.un)")).toHaveCount(3);  // the row label and two enzymes
+    await expect(page.locator("table.results th.un")).toHaveCount(1);
+    await expect(page.locator('details[data-sec="ctl"] .ctlvirt svg')).toHaveCount(1);   // lambda, cut with the same enzymes
+  });
   test("a lab digest image can be added from the Lab digest panel, as a picture or as a PDF", async ({ page }) => {
     await open(page, "#/phage/p08/digest/xp08");
     await page.waitForSelector("table.results");

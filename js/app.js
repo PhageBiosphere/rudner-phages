@@ -240,6 +240,7 @@
     } catch (err) {
       S.genome = { error: err.message || String(err) };
     }
+    autoPreset();
     render();
   }
   async function loadControl() {
@@ -317,6 +318,18 @@
     const kept = old.filter((L) => !L.sp && !next.some((n) => n.id === L.id) && (L.observed || D.saved.has(L.id) || D.controlCalls[L.id]));
     D.lanes = next.concat(kept);
     S.msg = `Preset "${P.preset_name}" applied.${kept.length ? ` ${kept.map(laneName).join(", ")} kept at the end because ${kept.length === 1 ? "it has" : "they have"} a result.` : ""} Save to keep it with this digest.`;
+  }
+  // A digest with no lanes yet, on a phage whose DNA sequence is known, starts with this preset list.
+  const AUTO_PRESET = "2026-TMM-G/C";
+  function autoPreset() {
+    const D = S.D;
+    if (!D || D.autoTried || D.lanes.length || !(S.genome && S.genome.seq)) return;
+    D.autoTried = true;
+    const P = S.presets.find((x) => (x.preset_name || "").trim().toLowerCase() === AUTO_PRESET.toLowerCase());
+    if (!P) return;
+    applyPreset(P.restriction_enzyme_preset_id);
+    S.msg = `This phage has a DNA sequence, so the "${P.preset_name}" list was applied. Choose another list under "Enzymes and lane order" if the gel differs.`;
+    if (D.snap) D.snap = snapOf(D);   // a starting point, not an edit: leaving without touching it asks nothing
   }
   async function savePreset(name) {
     const D = S.D; name = String(name || "").trim().slice(0, 60);
@@ -1477,6 +1490,8 @@
           <details class="sec" data-sec="ctl"${(S.open.ctl == null ? true : S.open.ctl) ? " open" : ""}><summary><b>Control</b> <span class="sub">${[controlWhere(D), enz.length && hasControl ? `${enz.length - cunset} of ${enz.length} control results` : "optional"].join(" · ")}</span></summary>
             <p class="sub">A control digest uses a DNA known to cut, on the same enzymes and lane order. It shows whether the enzymes worked.</p>
             ${controlChoice(D)}
+            <div class="ctlvirt"><b>Virtual digest of the control</b> <span class="sub">${esc(K("control").dnaName)}, same lane order: what each lane should look like if the enzyme worked</span>
+              ${S.control && S.control.seq ? virtualGel("control") : `<div class="empty">${esc((S.control && S.control.error) || "Loading the control sequence…")}</div>`}</div>
             <div class="row"><button data-tab="control" title="Opens the control gel beside its virtual digest, to record a result for each enzyme and to choose the control DNA">Record the control result for each enzyme ▸</button></div></details>`}
       <div class="savebar">
         <span>Did the control digest as expected? <span class="seg">${[["true", "Yes"], ["false", "No"], ["none", "No control"]].map((o) => `<button data-control="${o[0]}" class="${String(D.control) === o[0] ? "on" : ""}">${o[1]}</button>`).join("")}</span></span>
@@ -1621,7 +1636,9 @@
         if (!S.phage) { location.hash = "#/"; return; }
         if (h[2] === "digest" && h[3]) {
           if (!S.D || (h[3] !== "new" && S.D.id !== h[3]) || (h[3] === "new" && !S.D.isNew)) openDigest(h[3]);
-          route = { name: "digest" }; render(); loadGenome(); return;
+          route = { name: "digest" }; autoPreset(); render(); loadGenome();
+          if (!S.control) loadControl().then(() => { if (route.name === "digest") render(); });   // the control's virtual digest is shown under the digest image
+          return;
         }
         S.D = null; S.msg = ""; route = { name: "phage" }; render(); return;
       }
