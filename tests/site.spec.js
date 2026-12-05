@@ -303,6 +303,35 @@ test.describe("Digest page", () => {
     await expect(page.locator("table.results th.un")).toHaveCount(1);
     await expect(page.locator('details[data-sec="ctl"] .ctlvirt svg')).toHaveCount(1);   // lambda, cut with the same enzymes
   });
+  test("a digest can be flagged to be redone, with reasons; it shows on the phage page, the list and Data quality", async ({ page }) => {
+    await open(page, "#/phage/p08/digest/xp08");
+    await page.waitForSelector("table.results");
+    await expect(page.locator(".redo button.why")).toHaveCount(0);              // reasons appear only once the box is ticked
+    await page.click(".redo input[data-redo]");
+    expect(await page.locator(".redo button.why").allInnerTexts()).toEqual(["Missing labels", "Poor bands", "No readable ladder", "No uncut lane", "DNA degraded", "Incomplete digestion", "Control failed or missing", "Gel run too short or long", "Poor image", "Lane order unknown", "Other"]);
+    await page.locator(".redo button.why", { hasText: "Missing labels" }).dispatchEvent("click");   // the guide line can lie across this row when the gel box is empty
+    await page.locator(".redo button.why", { hasText: "Poor bands" }).dispatchEvent("click");
+    await page.fill(".redo input.redonote", "lanes 4 to 6 unreadable");
+    await page.click('[data-act="save"]');
+    await expect(page.locator(".savebar .msg")).toContainText("Saved");
+    const x = () => db(page, `(() => { const e = D.restriction_digest_experiments.find((e) => e.restriction_digest_experiment_id === "xp08"); return [e.redo_needed, e.redo_reasons, e.redo_note]; })()`);
+    expect(await x()).toEqual([true, ["labels", "bands"], "lanes 4 to 6 unreadable"]);
+    await page.evaluate(() => { location.hash = "#/phage/p08"; });
+    await expect(page.locator(".chip.bad", { hasText: "redo" })).toHaveCount(1);
+    await page.evaluate(() => { location.hash = "#/"; });
+    await page.waitForSelector("table.list tbody tr");
+    await expect(page.locator("table.list .chip.bad", { hasText: "redo" })).toHaveCount(1);
+    await page.evaluate(() => { location.hash = "#/quality"; });
+    await expect(page.locator(".redolist")).toContainText("Digests to redo (1)");
+    await expect(page.locator(".redolist")).toContainText("Missing labels 1, Poor bands 1");
+    await page.click(".redolist a");
+    await page.waitForSelector("table.results");
+    await expect(page.locator(".redo button.why.on")).toHaveCount(2);
+    await page.click(".redo input[data-redo]");                                   // unticking clears the reasons on save
+    await page.click('[data-act="save"]');
+    await expect(page.locator(".savebar .msg")).toContainText("Saved");
+    expect(await x()).toEqual([false, [], null]);
+  });
   test("a lab digest image can be added from the Lab digest panel, as a picture or as a PDF", async ({ page }) => {
     await open(page, "#/phage/p08/digest/xp08");
     await page.waitForSelector("table.results");
