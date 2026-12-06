@@ -1426,8 +1426,7 @@
         <div class="planes">${lanes}</div></div>`;
     };
     const presets = `<div class="presets"><div class="pintro"><b>Preset lists</b></div>
-      ${S.presets.length ? `<div class="pcards">${S.presets.map(pcard).join("")}</div>` : '<p class="sub" style="margin:0">None saved yet. Tick the enzymes below, put them in order, and save them as a preset.</p>'}
-      <div class="presetnew"><span class="sub">Save the lanes chosen below as a preset:</span><input type="text" data-presetname data-f="presetName" maxlength="60" placeholder="Preset name, e.g. High GC" value="${esc(D.presetName || "")}"><button class="mini" data-act="presetsave" title="Save the lanes chosen below, in this order, under this name. An existing preset with the same name is replaced.">Save preset</button></div></div>`;
+      ${S.presets.length ? `<div class="pcards">${S.presets.map(pcard).join("")}</div>` : '<p class="sub" style="margin:0">None saved yet. Preset lists are made on the <a href="#/enzymes">Enzyme details</a> page.</p>'}</div>`;
     return `${presets}${order}<details class="sec oenz" data-sec="oenz"${S.open.oenz ? " open" : ""}><summary><b>Other enzymes</b> <span class="sub">add or remove single enzymes, the ladder and the uncut lane · ${D.lanes.length} lane${D.lanes.length === 1 ? "" : "s"} chosen</span></summary><div class="picks">${box('data-sp="ladder"', D.lanes.some((L) => L.sp === "ladder"), "<b>Ladder</b>", "A ladder lane; it goes in lane 1")}${box('data-sp="uncut"', D.lanes.some((L) => L.sp === "uncut"), "<b>Uncut</b>", "A lane of uncut DNA")}${enz}</div><div class="row"><button class="mini" data-add="ladder" title="Add another ladder lane at the end of the gel">+ another ladder lane</button></div></details>
       <p class="tiny">^ marks where the enzyme cuts${g ? "; the number in brackets is how many times it cuts this genome" : ""}. <a href="#/enzymes" target="_blank" rel="noopener">Enzyme details</a></p>`;
   }
