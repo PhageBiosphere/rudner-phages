@@ -283,6 +283,11 @@ test.describe("Digest page", () => {
     expect(await other.evaluate((d) => d.open)).toBe(false);
     await other.locator("> summary").click();
     await expect(other.locator(".picks label.pick").first()).toBeVisible();
+    await expect(page.locator(".order")).toHaveCount(0);                              // no separate Lane order row: the arrows in the result table do it
+    await page.locator("table.results th.un button[data-move][data-dir='1']").click(); // Uncut moves one lane to the right
+    await expect(page.locator('details[data-sec="enz"] > summary')).toContainText("Ladder, BamHI, Uncut, SalI, KpnI");
+    await page.locator("table.results thead th:not(.un) button[data-emove][data-dir='1']").first().click();   // BamHI swaps with the next enzyme
+    await expect(page.locator('details[data-sec="enz"] > summary')).toContainText("Ladder, SalI, Uncut, BamHI, KpnI");
   });
   test("an uploaded genome FASTA is used for the virtual digest", async ({ page }) => {
     await open(page, "#/phage/p08/digest/xp08");
@@ -735,7 +740,7 @@ test.describe("Digest page: enzyme list", () => {
     await expect(page.locator("input[data-guide]")).toBeChecked();
     await expect(page.locator("#guide")).toBeVisible();
     const names = () => page.evaluate(() => [...document.querySelectorAll(".picks label.pick input[data-pick]")].map((i) => i.closest("label").querySelector("b").textContent));
-    const heads = () => page.evaluate(() => [...document.querySelectorAll("table.results thead th .mv")].map((s) => s.childNodes[1].textContent.trim()));
+    const heads = () => page.evaluate(() => [...document.querySelectorAll("table.results thead th:not(.un) .mv")].map((s) => s.childNodes[1].textContent.trim()));
     await page.evaluate(() => { for (const d of document.querySelectorAll("details")) d.open = true; });
     const before = await names();
     expect(before).toEqual(before.slice().sort((a, b) => a.localeCompare(b)));
@@ -1114,9 +1119,8 @@ test.describe("Preset lists on the digest page", () => {
     await expect(page.locator(".pcard.used")).toHaveCount(1);
     await expect(page.locator(".pcard.used")).toContainText("GC-rich 2");
     await expect(page.locator(".pcard.used")).toContainText("in use");
-    expect(await page.evaluate(() => [...document.querySelectorAll("table.results thead th .mv")].map((s) => s.childNodes[1].textContent.trim()))).toEqual([names.e0, names.e1, names.e4]);
-    await expect(page.locator(".order")).toContainText("Ladder");          // applying a preset still adds the ladder and uncut lanes
-    await expect(page.locator(".order")).toContainText("Uncut");
+    expect(await page.evaluate(() => [...document.querySelectorAll("table.results thead th:not(.un) .mv")].map((s) => s.childNodes[1].textContent.trim()))).toEqual([names.e0, names.e1, names.e4]);
+    await expect(page.locator('details[data-sec="enz"] > summary')).toContainText("Ladder, Uncut");   // applying a preset still adds the ladder and uncut lanes
   });
 });
 
