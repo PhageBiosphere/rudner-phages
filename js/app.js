@@ -1363,11 +1363,12 @@
       title: ctl ? "Control digest" : "Lab digest"
     };
   }
-  const controlWhere = (D) => (D.controlSame ? "control is on the lab gel image" : D.controlPath ? "control image added" : "no control image");
-  const controlChoice = (D) => `<p><span class="sub">Where is the control digest?</span> <span class="seg"><button data-ctlsame="1" class="${D.controlSame ? "on" : ""}" title="The control lanes are on the same picture as the phage digest">On the lab gel image</button><button data-ctlsame="0" class="${D.controlSame ? "" : "on"}" title="The control was run or photographed separately">Separate image</button></span></p>
-      <p class="ctlq"><span class="sub">Did the control digest as expected?</span> <span class="seg">${[["true", "Yes"], ["false", "No"], ["none", "No control"]].map((o) => `<button data-control="${o[0]}" class="${String(D.control) === o[0] ? "on" : ""}">${o[1]}</button>`).join("")}</span></p>
+  const noCtl = (D) => D.control === "none";
+  const controlWhere = (D) => (noCtl(D) ? "no control" : D.controlSame ? "control is on the lab gel image" : D.controlPath ? "control image added" : "no control image");
+  const controlChoice = (D) => `<p><span class="sub">Where is the control digest?</span> <span class="seg"><button data-ctlsame="1" class="${!noCtl(D) && D.controlSame ? "on" : ""}" title="The control lanes are on the same picture as the phage digest">On the lab gel image</button><button data-ctlsame="0" class="${!noCtl(D) && !D.controlSame ? "on" : ""}" title="The control was run or photographed separately">Separate image</button><button data-ctlsame="none" class="${noCtl(D) ? "on" : ""}" title="No control digest was run with this gel">No control</button></span></p>
+      ${noCtl(D) ? '<p class="sub">No control was run, so a lane that does not cut cannot be confirmed as blocked.</p>' : `<p class="ctlq"><span class="sub">Did the control digest as expected?</span> <span class="seg">${[["true", "Yes"], ["false", "No"]].map((o) => `<button data-control="${o[0]}" class="${String(D.control) === o[0] ? "on" : ""}">${o[1]}</button>`).join("")}</span></p>
       ${D.control === false && D.lanes.some((L) => !L.sp) ? `<div class="ctlfail"><b>Which enzymes did not digest in the control?</b> <span class="ctlfailset">${D.lanes.filter((L) => !L.sp).map((L) => `<button class="why ${D.controlCalls[L.id] === "No digestion" ? "on" : ""}" data-ctlfail="${L.id}" title="Click if ${esc(laneName(L))} did not cut the control DNA. Click again to clear.">${esc(laneName(L))}</button>`).join("")}</span> <span class="sub">Click each one that failed; leave the rest.</span></div>` : ""}
-      ${D.controlSame ? `<p class="sub">The control screen shows the lab gel image, so the control lanes can be read from it. No second image is needed.</p>` : imageBox("control", "Control digest image", D.controlPath, "")}`;
+      ${D.controlSame ? `<p class="sub">The control screen shows the lab gel image, so the control lanes can be read from it. No second image is needed.</p>` : imageBox("control", "Control digest image", D.controlPath, "")}`}`;
   function gelLanes(kind) {
     const D = S.D, k = K(kind);
     const lanes = D.lanes.map((L) => (L.sp === "ladder" ? { label: "Ladder", kind: "ladder" } : L.sp === "uncut" ? { label: "Uncut", kind: "bands", fragments: [k.seq.length] } : { label: laneName(L), kind: "bands", fragments: k.cuts(L.id).fragments }));
@@ -1523,9 +1524,9 @@
           <details class="sec" data-sec="ctl"${(S.open.ctl == null ? true : S.open.ctl) ? " open" : ""}><summary><b>Control</b> <span class="sub">${[controlWhere(D), enz.length && hasControl ? `${enz.length - cunset} of ${enz.length} control results` : "optional"].join(" · ")}</span></summary>
             <p class="sub">A control digest uses a DNA known to cut, on the same enzymes and lane order. It shows whether the enzymes worked.</p>
             ${controlChoice(D)}
-            <div class="ctlvirt"><b>Virtual digest of the control</b> <span class="sub">${esc(K("control").dnaName)}, same lane order: what each lane should look like if the enzyme worked</span>
-              ${S.control && S.control.seq ? virtualGel("control") : `<div class="empty">${esc((S.control && S.control.error) || "Loading the control sequence…")}</div>`}</div>
-            <div class="row"><button data-tab="control" title="Opens the control gel beside its virtual digest, to record a result for each enzyme and to choose the control DNA">Record the control result for each enzyme ▸</button></div></details>`}
+            ${noCtl(D) ? "" : `<div class="ctlvirt"><b>Virtual digest of the control</b> <span class="sub">${esc(K("control").dnaName)}, same lane order: what each lane should look like if the enzyme worked</span>
+              ${S.control && S.control.seq ? virtualGel("control") : `<div class="empty">${esc((S.control && S.control.error) || "Loading the control sequence…")}</div>`}</div>`}
+            <div class="row"${noCtl(D) ? " hidden" : ""}><button data-tab="control" title="Opens the control gel beside its virtual digest, to record a result for each enzyme and to choose the control DNA">Record the control result for each enzyme ▸</button></div></details>`}
       <div class="savebar">
         <button class="primary" data-act="save"${S.busy ? " disabled" : ""}>Save</button>
         <span class="stepper"><button data-act="saveprev"${S.busy ? " disabled" : ""} title="Saves any changes, then opens the previous phage in the Phages tab's list (its order and filters). Keyboard: Ctrl + ←">◀ Previous</button><span class="pos" title="This phage's place in the Phages tab's list">${phagePos()}</span><button data-act="savenext"${S.busy ? " disabled" : ""} title="Saves any changes, then opens the next phage in the Phages tab's list (its order and filters). Keyboard: Ctrl + →">Next ▶</button></span>
@@ -1771,7 +1772,11 @@
     if (t.dataset.uncut === "none") { D.lanes = D.lanes.filter((L) => L.sp !== "uncut"); D.uncut = ""; S.msg = ""; render(); return; }   // no uncut lane on the gel
     if (t.dataset.uncut) { D.uncut = D.uncut === t.dataset.uncut ? "" : t.dataset.uncut; S.msg = ""; render(); return; }   // a second click clears it
     if (t.dataset.ctlfail) { const id = t.dataset.ctlfail; if (D.controlCalls[id] === "No digestion") delete D.controlCalls[id]; else D.controlCalls[id] = "No digestion"; S.msg = ""; render(); return; }
-    if (t.dataset.ctlsame) { D.controlSame = t.dataset.ctlsame === "1"; S.msg = ""; render(); return; }
+    if (t.dataset.ctlsame) {   // where the control is: on the lab gel, on its own image, or there is none
+      if (t.dataset.ctlsame === "none") D.control = "none";
+      else { D.controlSame = t.dataset.ctlsame === "1"; if (D.control === "none") D.control = null; }
+      S.msg = ""; render(); return;
+    }
     if (t.dataset.control) { D.control = t.dataset.control === "none" ? "none" : t.dataset.control === "true"; S.msg = ""; render(); return; }
     if (t.dataset.call !== undefined) { const L = D.lanes[Number(t.dataset.call)]; if (L && !L.sp) { K(S.tab).set(L, t.dataset.val); S.cur = Number(t.dataset.call); S.msg = ""; render(); } return; }
     if (t.dataset.act === "ctlall") { for (const L of D.lanes) if (!L.sp) D.controlCalls[L.id] = "Digestion"; S.msg = ""; render(); return; }

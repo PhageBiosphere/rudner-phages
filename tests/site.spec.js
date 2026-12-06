@@ -350,6 +350,12 @@ test.describe("Digest page", () => {
     await expect(page.locator('details[data-sec="gel"] input[data-upload]')).toHaveCount(0);      // the gel is added from the Lab digest panel only
     await expect(page.locator(".ctlfail")).toHaveCount(0);
     await expect(page.locator('.savebar [data-control]')).toHaveCount(0);                          // the question now sits in the Control section
+    // this digest has no control: the question is hidden until a place for the control is chosen
+    await expect(page.locator('details[data-sec="ctl"] [data-ctlsame="none"]')).toHaveClass(/on/);
+    await expect(page.locator(".ctlq")).toHaveCount(0);
+    await expect(page.locator(".ctlvirt")).toHaveCount(0);
+    await page.click('details[data-sec="ctl"] [data-ctlsame="1"]');
+    expect(await page.locator(".ctlq [data-control]").allInnerTexts()).toEqual(["Yes", "No"]);
     await page.click('details[data-sec="ctl"] [data-control="false"]');
     expect(await page.evaluate(() => { const q = document.querySelector(".ctlq"), w = document.querySelector("[data-ctlsame]"), f = document.querySelector(".ctlfail"); return [!!(w.compareDocumentPosition(q) & 4), !!(q.compareDocumentPosition(f) & 4)]; })).toEqual([true, true]);   // where, then the question, then which enzymes
     const names = await page.locator(".ctlfail button.why").allInnerTexts();
@@ -364,6 +370,11 @@ test.describe("Digest page", () => {
     expect(x).toEqual([false, ["No digestion"]]);
     await page.click('details[data-sec="ctl"] [data-control="true"]');
     await expect(page.locator(".ctlfail")).toHaveCount(0);
+    await page.click('details[data-sec="ctl"] [data-ctlsame="none"]');             // back to no control: saved as such
+    await expect(page.locator(".ctlq")).toHaveCount(0);
+    await page.click('[data-act="save"]');
+    await expect(page.locator(".savebar .msg")).toContainText("Saved");
+    expect(await db(page, `(() => { const e = D.restriction_digest_experiments.find((e) => e.restriction_digest_experiment_id === "xp08"); return [e.no_control, e.positive_control_passed]; })()`)).toEqual([true, null]);
   });
   test("a genome on record that the site cannot read says so: on the list, and on the digest page with the places tried", async ({ page }) => {
     await open(page, "#/");
@@ -427,6 +438,7 @@ test.describe("Digest page", () => {
     expect(x.experiment_date).toMatch(/^\d{4}-\d\d-\d\d$/);
     const sec = page.locator('details[data-sec="ctl"]');
     await expect(sec.locator("summary")).toContainText("Control");
+    await sec.locator('[data-ctlsame="0"]').click();                                // a separate control image
     await expect(sec.locator('input[data-upload="control"]')).toBeAttached();      // open by default, under the digest image
     await expect(page.locator("#gels label.gdate input[data-f='date']")).toBeVisible();   // the date sits in the gel image's header
     await expect(page.locator(".tabs")).toHaveCount(0);                              // no separate Control tab to miss
