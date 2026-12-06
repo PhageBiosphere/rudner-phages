@@ -90,13 +90,14 @@
   }
   async function loadBase() {
     const [cat, enz, idx] = await Promise.all([
-      sb.from("phage_catalog_public").select("phage_id,lab_phage_id,phage_name,host_genus,host_species,host_strain,phagesdb_cluster,phagesdb_subcluster,genome_length_bp,annotation_status,restriction_digest_image_url,virtual_digest_image_url").order("phage_name").range(0, 4999),
+      sb.from("phage_catalog_public").select("phage_id,lab_phage_id,phage_name,host_genus,host_species,host_strain,phagesdb_cluster,phagesdb_subcluster,genome_length_bp,annotation_status,restriction_digest_image_url,virtual_digest_image_url,selected_assembly_id,phagesdb_fasta_url,phagesdb_conflict").order("phage_name").range(0, 4999),
       sb.from("restriction_enzymes").select("*").eq("active", true).order("enzyme_name"),
       sb.from("restriction_digest_experiments").select("restriction_digest_experiment_id,phage_id,experiment_date,gel_image_path,gel_image_url,positive_control_passed,no_control,results_checked,lane_layout,redo_needed").range(0, 9999)
     ]);
     if (cat.error) throw cat.error;
     if (enz.error) throw enz.error;
     S.catalog = cat.data || []; S.enzymes = enz.data || [];
+    S.afiles = null; S.gfiles = null; await Promise.all([assemblyFiles(), genomeFiles()]);   // which genome files this site can actually read
     S.digestIndex = new Map();
     for (const x of idx.data || []) { if (!S.digestIndex.has(x.phage_id)) S.digestIndex.set(x.phage_id, []); S.digestIndex.get(x.phage_id).push(x); }
     await loadPresets();
@@ -107,6 +108,7 @@
     S.presets = r.error ? [] : r.data || [];
   }
   async function loadPhage(id) {
+    S.afiles = null; S.gfiles = null; await Promise.all([assemblyFiles(), genomeFiles()]);   // look again at which genome files are stored: one may have been added since the list was loaded
     S.phage = S.catalog.find((p) => p.phage_id === id) || null;
     S.digests = []; S.results = []; S.genome = null; S.genes = null; S.pisl = null; S.gsrc = null;
     if (!S.phage) return;
@@ -127,6 +129,15 @@
   // The phage's genome: the lab's selected assembly when there is one, else the PhagesDB FASTA through the lab's server.
   // The lab's own genome files live in a private storage bucket, one per phage: <phage_id>.fasta
   const GENOME_BUCKET = "genome-fasta";
+  // Can this site read the phage's DNA sequence? "ok": from the lab database's stored copy, an upload, or PhagesDB.
+  // "unreadable": a genome is on record (a length, an assembly) but its file is only somewhere a browser cannot reach.
+  const seqStored = (p) => !!((p.selected_assembly_id && S.afiles && S.afiles.has(`${p.selected_assembly_id}.fasta`)) || (S.gfiles && S.gfiles.has(`${p.phage_id}.fasta`)));
+  const seqState = (p) => {
+    if (seqStored(p) || (p.phagesdb_fasta_url && p.phagesdb_conflict !== true)) return "ok";
+    if (!(p.genome_length_bp || p.selected_assembly_id)) return "none";
+    if (!S.afiles || !S.gfiles) { if (!seqState.busy) { seqState.busy = true; Promise.all([assemblyFiles(), genomeFiles()]).then(() => { seqState.busy = false; render(); }); } return "ok"; }   // the file lists are being read again: do not cry wolf meanwhile
+    return "unreadable";
+  };
   async function genomeFiles() {
     if (!S.gfiles) { const r = await sb.storage.from(GENOME_BUCKET).list("", { limit: 1000 }); S.gfiles = new Set(r.error ? [] : (r.data || []).map((x) => x.name)); }
     return S.gfiles;
@@ -198,12 +209,14 @@
     const rec = st.data || {};
     let text = "", source = "", label = "";
     let up = false, stored = false;
+    const tried = [];   // each place looked in, and why it gave nothing
     // First the lab database's own copy of the phage's selected genome, kept there by the sequencing tracker's import
     if (rec.selected_assembly_id && (await assemblyFiles()).has(`${rec.selected_assembly_id}.fasta`)) {
       const path = `assemblies/${rec.selected_assembly_id}.fasta`;
       const d = await sb.storage.from(GENOME_BUCKET).download(path);
       if (!d.error && d.data) { const t = await d.data.text(); if (/^\s*>/.test(t)) { text = t; source = `Rudner Lab database (${GENOME_BUCKET}/${path})`; label = rec.assembly_label || "Rudner Lab assembly"; stored = true; } }
     }
+    if (!text) tried.push(rec.selected_assembly_id ? `Lab database: the assembly${rec.assembly_label ? ` "${rec.assembly_label}"` : ""} is on record, but its FASTA file has not been stored in the database.` : "Lab database: no assembly is selected for this phage.");
     const gname = `${phageId}.fasta`;
     if (!text && (await genomeFiles()).has(gname)) {
       const d = await sb.storage.from(GENOME_BUCKET).download(gname);
@@ -217,10 +230,17 @@
         text = await r.text(); source = rec.fasta_download_url; label = rec.assembly_label || "Rudner Lab assembly";
         if (!/^\s*>/.test(text)) { text = ""; throw new Error("the address returned a web page, not a FASTA file"); }
       } catch (err) { labErr = `The lab's genome file could not be read from where it is stored (${err.message || err}); a browser can only read it from an address that allows direct downloads.`; }
-    }
+      if (!text) tried.push(`Lab file link${/sharepoint|onedrive/i.test(rec.fasta_download_url) ? " (SharePoint / OneDrive)" : ""}: the file is there, but a browser cannot download it from that address (it needs a sign-in).`);
+    } else if (!text) tried.push("Lab file link: none is recorded.");
     if (!text) {
       const px = await sb.functions.invoke("fetch-phage-fasta", { body: { phage_id: phageId } });
-      if (px.error || !px.data || !px.data.fasta) throw new Error(labErr || (px.data && px.data.error) || "No genome sequence is available for this phage yet.");
+      if (px.error || !px.data || !px.data.fasta) {
+        const cat = S.catalog.find((p) => p.phage_id === phageId) || {};
+        tried.push(cat.phagesdb_conflict === true ? "PhagesDB: the link for this phage is flagged as conflicting, so it is not used." : cat.phagesdb_fasta_url ? `PhagesDB: the FASTA could not be fetched${px.data && px.data.error ? ` (${px.data.error})` : ""}.` : "PhagesDB: no FASTA link is recorded for this phage.");
+        const e = new Error(labErr || (px.data && px.data.error) || "No genome sequence is available for this phage yet.");
+        e.tried = tried; e.onRecord = !!(rec.selected_assembly_id || cat.genome_length_bp); e.bp = cat.genome_length_bp || null;
+        throw e;
+      }
       text = px.data.fasta; source = px.data.source_url || "PhagesDB"; label = "PhagesDB FASTA";
     }
     const f = DG.parseFasta(text);
@@ -238,7 +258,7 @@
       const text2 = (g.data || []).map((x) => `${x.product || ""} ${x.function || ""}`).join(" ").toLowerCase();
       S.genes = { n: (g.data || []).length, hits: DG.MOD_TERMS.filter((t) => text2.includes(t)) };
     } catch (err) {
-      S.genome = { error: err.message || String(err) };
+      S.genome = { error: err.message || String(err), tried: err.tried || null, onRecord: !!err.onRecord, bp: err.bp || null };
     }
     autoPreset();
     render();
@@ -620,7 +640,7 @@
     const q = (F.q || "").trim().toLowerCase();
     const anyq = (p) => !q || [p.phage_name, labId(p), p.lab_phage_id, p.host_genus, p.host_species, p.host_strain, p.phagesdb_cluster, p.phagesdb_subcluster].some((v) => String(v || "").toLowerCase().includes(q));
     let rows = S.catalog.filter((p) => anyq(p) && (!F.cls || inClass(p, F.cls)) && LIST_COLS.every((c) => has(c[2](p), F[c[0]]) || (c[0] === "lab" && has(p.lab_phage_id, F.lab)))
-      && (!F.genome || (F.genome === "yes") === !!p.genome_length_bp) && (!F.image || (F.image === "yes") === hasGelImage(p))
+      && (!F.genome || (F.genome === "unreadable" ? seqState(p) === "unreadable" : (F.genome === "yes") === (seqState(p) !== "none"))) && (!F.image || (F.image === "yes") === hasGelImage(p))
       && (!F.digest || (F.digest === "yes" ? dn(p) > 0 : F.digest === "no" ? dn(p) === 0 : F.digest === "tocheck" ? toCheck(p) > 0 : dn(p) > 0 && toCheck(p) === 0)));
     const col = LIST_COLS.find((c) => c[0] === S.sort.k);
     const key = col ? (p) => String(col[2](p) || "").toLowerCase() : S.sort.k === "genome" ? (p) => p.genome_length_bp || 0 : S.sort.k === "image" ? (p) => (hasGelImage(p) ? 1 : 0) : dn;
@@ -643,8 +663,8 @@
       ${Object.values(F).some(Boolean) ? '<button data-act="clearfilters">Clear filters</button>' : ""}</div>`;
     return `<div class="card"><h2>Phages</h2>${pager}
       <div class="tablescroll listbox" data-fit="${S.rows}" data-keep="list"><table class="list sortable"><thead><tr>${LIST_COLS.map((c) => th(c[0], c[1])).join("")}${th("genome", "Genome (bp)")}${th("image", "Digest image")}${th("digest", "Restriction digests")}</tr>
-      <tr class="filters">${LIST_COLS.map((c) => tf(c[0])).join("")}${sf("genome", "has a sequence", "no sequence")}${sf("image", "has an image", "no image")}<td><select data-lf="digest">${[["", "all"], ["tocheck", "need checking"], ["checked", "all checked"], ["yes", "has a digest"], ["no", "none yet"]].map((o) => `<option value="${o[0]}"${F.digest === o[0] ? " selected" : ""}>${o[1]}</option>`).join("")}</select></td></tr></thead><tbody>
-      ${shown.map((p) => { const d = S.digestIndex.get(p.phage_id) || []; return `<tr data-go="#/phage/${p.phage_id}">${LIST_COLS.map((c, i) => `<td>${i ? esc(c[2](p) || "") : `<b>${esc(c[2](p) || "")}</b>${phagesdbUrl(p) ? ` <span data-nogo><a class="pdbx" href="${esc(phagesdbUrl(p))}" target="_blank" rel="noopener" title="Open on PhagesDB in a new tab (the page exists only if the phage is listed there)">↗</a></span>` : ""}`}</td>`).join("")}<td>${p.genome_length_bp ? fmt(p.genome_length_bp) : '<span class="sub">no sequence</span>'}</td><td>${hasGelImage(p) ? chip("image", "ok") : chip("no image", "warn")}</td><td class="nw">${d.length ? chip(`${d.length} digest${d.length === 1 ? "" : "s"}`, "ok") + (d.some((x) => !x.results_checked) ? " " + chip(d.length === 1 ? "to check" : `${d.filter((x) => !x.results_checked).length} to check`, "warn") : " " + chip("checked", "ok")) + (d.some((x) => x.redo_needed) ? " " + chip("redo", "bad") : "") : chip("none", "mute")}</td></tr>`; }).join("") || `<tr><td colspan="${LIST_COLS.length + 3}" class="sub">No phage matches these filters.</td></tr>`}
+      <tr class="filters">${LIST_COLS.map((c) => tf(c[0])).join("")}<td><select data-lf="genome">${[["", "all"], ["yes", "has a sequence"], ["unreadable", "sequence not readable"], ["no", "no sequence"]].map((o) => `<option value="${o[0]}"${F.genome === o[0] ? " selected" : ""}>${o[1]}</option>`).join("")}</select></td>${sf("image", "has an image", "no image")}<td><select data-lf="digest">${[["", "all"], ["tocheck", "need checking"], ["checked", "all checked"], ["yes", "has a digest"], ["no", "none yet"]].map((o) => `<option value="${o[0]}"${F.digest === o[0] ? " selected" : ""}>${o[1]}</option>`).join("")}</select></td></tr></thead><tbody>
+      ${shown.map((p) => { const d = S.digestIndex.get(p.phage_id) || []; return `<tr data-go="#/phage/${p.phage_id}">${LIST_COLS.map((c, i) => `<td>${i ? esc(c[2](p) || "") : `<b>${esc(c[2](p) || "")}</b>${phagesdbUrl(p) ? ` <span data-nogo><a class="pdbx" href="${esc(phagesdbUrl(p))}" target="_blank" rel="noopener" title="Open on PhagesDB in a new tab (the page exists only if the phage is listed there)">↗</a></span>` : ""}`}</td>`).join("")}<td>${seqState(p) === "unreadable" ? `<span title="A genome${p.genome_length_bp ? ` of ${fmt(p.genome_length_bp)} bp` : ""} is on record, but its file is not stored where this site can read it, so no virtual digest can be drawn. Upload the FASTA on the phage's digest page, or store it in the lab database.">${chip("sequence not readable", "warn")}</span>` : p.genome_length_bp ? fmt(p.genome_length_bp) : seqState(p) === "ok" ? '<span class="sub">uploaded</span>' : '<span class="sub">no sequence</span>'}</td><td>${hasGelImage(p) ? chip("image", "ok") : chip("no image", "warn")}</td><td class="nw">${d.length ? chip(`${d.length} digest${d.length === 1 ? "" : "s"}`, "ok") + (d.some((x) => !x.results_checked) ? " " + chip(d.length === 1 ? "to check" : `${d.filter((x) => !x.results_checked).length} to check`, "warn") : " " + chip("checked", "ok")) + (d.some((x) => x.redo_needed) ? " " + chip("redo", "bad") : "") : chip("none", "mute")}</td></tr>`; }).join("") || `<tr><td colspan="${LIST_COLS.length + 3}" class="sub">No phage matches these filters.</td></tr>`}
       </tbody></table></div></div>`;
   }
   // ---------- the enzyme page: preset lists, the enzyme catalogue, and (owners) adding an enzyme ----------
@@ -1363,7 +1383,9 @@
     // phage whose sequence the site can't read yet, so it is not offered once the database's own copy is in use.
     const upl = (S.role === "owner" || S.role === "editor") && !(g && g.fromDb) ? ` <label class="btn mini" title="A stopgap: keeps a genome file where this site can read it (lab members only), so the virtual digest works. It does not add the genome to the Rudner Lab database; do that through the sequencing tracker's import. It must be the DNA sequence of the whole genome, not protein sequences, and it replaces any file uploaded here before.">Upload a temporary genome DNA sequence (FASTA)<input type="file" accept=".fasta,.fa,.fna,.fas,.txt" data-genomeup hidden></label>` : "";
     if (!g || g.loading) return '<p class="sub">Reading the genome…</p>';
-    if (g.error) return `<div class="note warn"><b>No virtual digest yet.</b> ${esc(g.error)} You can still record the lab digest now and come back when the sequence is available.${upl}</div>`;
+    if (g.error) return `<div class="note warn"><b>No virtual digest yet.</b> ${g.onRecord && g.tried
+      ? `A genome${g.bp ? ` of ${fmt(g.bp)} bp` : ""} exists for this phage, but this site could not read it from any of the places it looks:<ol class="tried">${g.tried.map((t) => `<li>${esc(t)}</li>`).join("")}</ol>To fix it, upload the FASTA file here, or store the assembly in the lab database (sequencing tracker: "Store genome sequences from a pipeline folder").`
+      : esc(g.error)} You can still record the lab digest now and come back when the sequence is available.${upl}</div>`;
     return `<p class="sub">Genome: ${esc(g.label)} · ${fmt(g.seq.length)} bp · ${g.circular ? "circular" : "linear"}.${g.uploaded && upl ? ` <button class="mini" data-act="topo" data-circ="${g.circular ? "" : "1"}"${S.busy ? " disabled" : ""} title="Uploaded genomes are taken as linear unless the file says otherwise. This changes how the fragments of the virtual digest are counted.">Change to ${g.circular ? "linear" : "circular"}</button>` : ""}${upl}${S.genes ? (S.genes.n ? (S.genes.hits.length ? ` <span class="chip warn">DNA-modification genes annotated: ${esc(S.genes.hits.join(", "))}</span>` : " No DNA-modification genes found in the annotation.") : " The genome is not annotated yet, so modification genes can't be checked.") : ""}</p>`;
   }
   function imageBox(kind, title, path, legacy) {

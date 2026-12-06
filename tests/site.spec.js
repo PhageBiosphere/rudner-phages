@@ -352,6 +352,37 @@ test.describe("Digest page", () => {
     await page.click('.savebar [data-control="true"]');
     await expect(page.locator(".ctlfail")).toHaveCount(0);
   });
+  test("a genome on record that the site cannot read says so: on the list, and on the digest page with the places tried", async ({ page }) => {
+    await open(page, "#/");
+    await page.addInitScript(() => {
+      const c = window.__DB__.phage_catalog_public.find((p) => p.phage_id === "p08");
+      c.genome_length_bp = 76974; c.phagesdb_fasta_url = null; c.selected_assembly_id = "asm08";
+      window.__DB__.phage_workflow_status_public.push({ phage_id: "p08", selected_assembly_id: "asm08", assembly_label: "Flye + Medaka (pipeline)", fasta_download_url: "https://example.sharepoint.com/x/Phage08.fasta", circularized: false });
+    });
+    await page.route("https://example.sharepoint.com/**", (r) => r.fulfill({ status: 403, body: "sign in" }));
+    await page.reload();
+    await page.waitForSelector("table.list tbody tr");
+    const row = page.locator('table.list tbody tr[data-go="#/phage/p08"]');
+    await expect(row.locator(".chip.warn", { hasText: "sequence not readable" })).toHaveCount(1);
+    await page.selectOption('select[data-lf="genome"]', "unreadable");
+    await expect(page.locator("table.list tbody tr")).toHaveCount(1);
+    await page.selectOption('select[data-lf="genome"]', "");
+    await page.evaluate(() => { location.hash = "#/phage/p08/digest/xp08"; });
+    await page.waitForSelector("table.results");
+    const note = page.locator(".note.warn", { hasText: "No virtual digest yet" });
+    await expect(note).toContainText("A genome of 76,974 bp exists for this phage");
+    await expect(note.locator("ol.tried li")).toHaveCount(3);
+    await expect(note.locator("ol.tried li").nth(0)).toContainText('Lab database: the assembly "Flye + Medaka (pipeline)" is on record, but its FASTA file has not been stored');
+    await expect(note.locator("ol.tried li").nth(1)).toContainText("SharePoint");
+    await expect(note.locator("ol.tried li").nth(2)).toContainText("PhagesDB: no FASTA link is recorded");
+    // uploading the FASTA fixes both places
+    const fasta = ">test genome\n" + "ACGT".repeat(300) + "GGATCC" + "ACGT".repeat(300) + "\n";
+    await page.setInputFiles("[data-genomeup]", { name: "p08.fasta", mimeType: "text/plain", buffer: Buffer.from(fasta) });
+    await expect(page.locator(".note.warn", { hasText: "No virtual digest yet" })).toHaveCount(0);
+    await page.evaluate(() => { location.hash = "#/"; });
+    await page.waitForSelector("table.list tbody tr");
+    await expect(page.locator('table.list tbody tr[data-go="#/phage/p08"] .chip.warn', { hasText: "sequence not readable" })).toHaveCount(0);
+  });
   test("a lab digest image can be added from the Lab digest panel, as a picture or as a PDF", async ({ page }) => {
     await open(page, "#/phage/p08/digest/xp08");
     await page.waitForSelector("table.results");

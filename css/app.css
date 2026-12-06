@@ -251,3 +251,5 @@ button.clsbtn.on{background:var(--blue);border-color:var(--blue);color:#fff;font
 .ctlfail button.why{border:1px solid #e0b9b5;background:#fff;border-radius:14px;padding:3px 11px;font-size:12.5px;cursor:pointer}
 .ctlfail button.why:hover{background:#fbe9e7}
 .ctlfail button.why.on{background:#b3261e;border-color:#b3261e;color:#fff;font-weight:600}
+ol.tried{margin:6px 0 6px 20px;padding:0}
+ol.tried li{margin:2px 0}

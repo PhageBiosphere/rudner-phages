@@ -12,7 +12,7 @@
   for (let i = 0; i < 12; i++) {
     const id = "p" + String(i).padStart(2, "0"), h = hosts[i % 3], seqd = i % 4 === 0;
     DB.phage_catalog_public.push({ phage_id: id, lab_phage_id: "RUD-" + String(i + 1).padStart(6, "0"), phage_name: "Phage" + String(i).padStart(2, "0"), host_genus: h[0], host_species: h[1], host_strain: h[2],
-      phagesdb_cluster: seqd ? "AZ" : null, phagesdb_subcluster: seqd ? "AZ1" : null, genome_length_bp: seqd ? 40000 + i : null, restriction_digest_image_url: i === 7 ? PIXEL : null });
+      phagesdb_cluster: seqd ? "AZ" : null, phagesdb_subcluster: seqd ? "AZ1" : null, genome_length_bp: seqd ? 40000 + i : null, phagesdb_fasta_url: seqd ? `https://phagesdb.org/media/fastas/Phage${i}.fasta` : null, selected_assembly_id: null, phagesdb_conflict: false, restriction_digest_image_url: i === 7 ? PIXEL : null });
     if (i === 11) continue;   // Phage11 has no digest at all
     DB.restriction_digest_experiments.push({ restriction_digest_experiment_id: "x" + id, phage_id: id, experiment_date: null, positive_control_passed: null, no_control: true, results_checked: i === 0, control_name: "Lambda DNA",
       control_results: {}, lane_layout: ["L", "U"].concat(ENZ.map((z) => z.restriction_enzyme_id)), created_at: "2026-01-01T00:00:00Z" });
