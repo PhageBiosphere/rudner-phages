@@ -332,6 +332,26 @@ test.describe("Digest page", () => {
     await expect(page.locator(".savebar .msg")).toContainText("Saved");
     expect(await x()).toBe(false);
   });
+  test("when the control did not digest, the enzymes that failed can be picked; the duplicate Gel image section is gone", async ({ page }) => {
+    await open(page, "#/phage/p08/digest/xp08");
+    await page.waitForSelector("table.results");
+    await expect(page.locator('details[data-sec="gel"] summary')).toContainText("Link to the full-size original");
+    await expect(page.locator('details[data-sec="gel"] input[data-upload]')).toHaveCount(0);      // the gel is added from the Lab digest panel only
+    await expect(page.locator(".ctlfail")).toHaveCount(0);
+    await page.click('.savebar [data-control="false"]');
+    const names = await page.locator(".ctlfail button.why").allInnerTexts();
+    expect(names.length).toBe(await page.locator("table.results thead th:not(.un)").count() - 1);   // one per enzyme
+    await page.locator(".ctlfail button.why").nth(0).dispatchEvent("click");
+    await page.locator(".ctlfail button.why").nth(2).dispatchEvent("click");
+    await page.locator(".ctlfail button.why").nth(2).dispatchEvent("click");                        // a second click clears it
+    await expect(page.locator(".ctlfail button.why.on")).toHaveCount(1);
+    await page.click('[data-act="save"]');
+    await expect(page.locator(".savebar .msg")).toContainText("Saved");
+    const x = await db(page, `(() => { const e = D.restriction_digest_experiments.find((e) => e.restriction_digest_experiment_id === "xp08"); return [e.positive_control_passed, Object.values(e.control_results)]; })()`);
+    expect(x).toEqual([false, ["No digestion"]]);
+    await page.click('.savebar [data-control="true"]');
+    await expect(page.locator(".ctlfail")).toHaveCount(0);
+  });
   test("a lab digest image can be added from the Lab digest panel, as a picture or as a PDF", async ({ page }) => {
     await open(page, "#/phage/p08/digest/xp08");
     await page.waitForSelector("table.results");

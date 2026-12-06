@@ -1464,8 +1464,7 @@
   }
   function gelDetails() {
     const D = S.D;
-    return `${imageBox("gel", "Lab digest image", D.gelPath, D.legacyGelUrl || phageGel())}
-      <label class="full">Link to the full-size original (SharePoint / OneDrive) <span class="sub">— lab members only</span><input type="url" data-f="gelOriginal" value="${esc(D.gelOriginal)}" placeholder="https://…"></label>`;
+    return `<label class="full">Link to the full-size original (SharePoint / OneDrive) <span class="sub">— lab members only</span><input type="url" data-f="gelOriginal" value="${esc(D.gelOriginal)}" placeholder="https://…"></label>`;
   }
   function controlDetails() {
     const D = S.D, c = S.control;
@@ -1496,13 +1495,14 @@
         : `<div class="redo${D.redo ? " on" : ""}"><label class="check"><input type="checkbox" data-redo${D.redo ? " checked" : ""}><b>Redo digest</b></label>
             <span class="info" tabindex="0" aria-label="When to tick Redo digest">i<span class="tip"><b>Tick when the gel cannot give reliable results and should be run again:</b><br>${REDO_WHY.filter((w) => w[0] !== "other").map((w) => w[1]).join(" · ")}<br><span class="sub">Results already entered are kept.</span></span></span>
             ${D.redo ? '<span class="t-bad">Flagged to be redone.</span>' : ""}</div>
-          <details class="sec" data-sec="gel"${openGel ? " open" : ""}><summary><b>Gel image</b> <span class="sub">${[k.ownImg ? "own gel image" : k.img ? `gel from ${srcName(k.img)}` : "no gel image"].join(" · ")}</span></summary>${gelDetails()}</details>
+          <details class="sec" data-sec="gel"${openGel ? " open" : ""}><summary><b>Link to the full-size original</b> <span class="sub">${D.gelOriginal ? "link added" : "optional"}</span></summary>${gelDetails()}</details>
           <details class="sec" data-sec="ctl"${(S.open.ctl == null ? true : S.open.ctl) ? " open" : ""}><summary><b>Control</b> <span class="sub">${[controlWhere(D), enz.length && hasControl ? `${enz.length - cunset} of ${enz.length} control results` : "optional"].join(" · ")}</span></summary>
             <p class="sub">A control digest uses a DNA known to cut, on the same enzymes and lane order. It shows whether the enzymes worked.</p>
             ${controlChoice(D)}
             <div class="ctlvirt"><b>Virtual digest of the control</b> <span class="sub">${esc(K("control").dnaName)}, same lane order: what each lane should look like if the enzyme worked</span>
               ${S.control && S.control.seq ? virtualGel("control") : `<div class="empty">${esc((S.control && S.control.error) || "Loading the control sequence…")}</div>`}</div>
             <div class="row"><button data-tab="control" title="Opens the control gel beside its virtual digest, to record a result for each enzyme and to choose the control DNA">Record the control result for each enzyme ▸</button></div></details>`}
+      ${D.control === false && enz.length ? `<div class="ctlfail"><b>Which enzymes did not digest in the control?</b> <span class="ctlfailset">${enz.map((L) => `<button class="why ${D.controlCalls[L.id] === "No digestion" ? "on" : ""}" data-ctlfail="${L.id}" title="Click if ${esc(laneName(L))} did not cut the control DNA. Click again to clear.">${esc(laneName(L))}</button>`).join("")}</span> <span class="sub">Click each one that failed; leave the rest.</span></div>` : ""}
       <div class="savebar">
         <span>Did the control digest as expected? <span class="seg">${[["true", "Yes"], ["false", "No"], ["none", "No control"]].map((o) => `<button data-control="${o[0]}" class="${String(D.control) === o[0] ? "on" : ""}">${o[1]}</button>`).join("")}</span></span>
         <button class="primary" data-act="save"${S.busy ? " disabled" : ""}>Save</button>
@@ -1748,6 +1748,7 @@
     if (t.dataset.adduncut) { addLane("uncut"); S.msg = ""; render(); return; }
     if (t.dataset.uncut === "none") { D.lanes = D.lanes.filter((L) => L.sp !== "uncut"); D.uncut = ""; S.msg = ""; render(); return; }   // no uncut lane on the gel
     if (t.dataset.uncut) { D.uncut = D.uncut === t.dataset.uncut ? "" : t.dataset.uncut; S.msg = ""; render(); return; }   // a second click clears it
+    if (t.dataset.ctlfail) { const id = t.dataset.ctlfail; if (D.controlCalls[id] === "No digestion") delete D.controlCalls[id]; else D.controlCalls[id] = "No digestion"; S.msg = ""; render(); return; }
     if (t.dataset.ctlsame) { D.controlSame = t.dataset.ctlsame === "1"; S.msg = ""; render(); return; }
     if (t.dataset.control) { D.control = t.dataset.control === "none" ? "none" : t.dataset.control === "true"; S.msg = ""; render(); return; }
     if (t.dataset.call !== undefined) { const L = D.lanes[Number(t.dataset.call)]; if (L && !L.sp) { K(S.tab).set(L, t.dataset.val); S.cur = Number(t.dataset.call); S.msg = ""; render(); } return; }

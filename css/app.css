@@ -245,3 +245,9 @@ button.clsbtn.on{background:var(--blue);border-color:var(--blue);color:#fff;font
 .redo .info{position:relative;display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;border-radius:50%;border:1px solid var(--sub);color:var(--sub);font-size:12px;font-weight:700;font-style:italic;cursor:help;user-select:none}
 .redo .info .tip{display:none;position:absolute;left:24px;top:-8px;width:420px;max-width:70vw;background:#fff;border:1px solid var(--line);border-radius:8px;box-shadow:0 6px 18px rgba(0,0,0,.14);padding:10px 12px;font-size:12.5px;font-weight:400;font-style:normal;color:var(--ink);line-height:1.5;z-index:30;cursor:default}
 .redo .info:hover .tip,.redo .info:focus .tip,.redo .info:focus-within .tip{display:block}
+/* control failed: which enzymes */
+.ctlfail{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:10px 0;padding:8px 12px;border:1px solid #e8b4b0;border-radius:8px;background:#fdf0ef}
+.ctlfail .ctlfailset{display:inline-flex;flex-wrap:wrap;gap:6px}
+.ctlfail button.why{border:1px solid #e0b9b5;background:#fff;border-radius:14px;padding:3px 11px;font-size:12.5px;cursor:pointer}
+.ctlfail button.why:hover{background:#fbe9e7}
+.ctlfail button.why.on{background:#b3261e;border-color:#b3261e;color:#fff;font-weight:600}
