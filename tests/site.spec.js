@@ -312,7 +312,26 @@ test.describe("Digest page", () => {
     await page.setInputFiles("[data-genomeup]", { name: "p08.fasta", mimeType: "text/plain", buffer: Buffer.from(fasta) });
     await expect(page.locator("table.results thead th:not(.un)")).toHaveCount(3);  // the row label and two enzymes
     await expect(page.locator("table.results th.un")).toHaveCount(1);
-    await expect(page.locator('details[data-sec="ctl"] .ctlvirt svg')).toHaveCount(1);   // lambda, cut with the same enzymes
+    // the control is on the lab gel by default, so its lanes are drawn on the same virtual gel, after the phage lanes
+    await expect(page.locator('details[data-sec="ctl"] .ctlvirt')).toHaveCount(0);
+    const labels = () => page.evaluate(() => [...document.querySelectorAll("#vgel svg text")].map((t) => t.textContent.trim()).filter((t) => /^(Ladder|Uncut|λ |[A-Z][a-z]{2}[A-Z])/.test(t)));
+    const two = (await page.locator("table.results thead th:not(.un) .mv").evaluateAll((els) => els.map((e) => e.childNodes[1].textContent.trim())));
+    expect(await labels()).toEqual(["Ladder", "Uncut", two[0], two[1], `λ ${two[0]}`, `λ ${two[1]}`]);
+    const laneOf = (n) => page.locator("table.results thead th:not(.un) .ln").nth(n).innerText();
+    expect(await laneOf(1)).toBe("lane 4");
+    await page.locator('[data-ctllay="interleaved"]').dispatchEvent("click");
+    expect(await labels()).toEqual(["Ladder", "Uncut", two[0], `λ ${two[0]}`, two[1], `λ ${two[1]}`]);
+    expect(await laneOf(1)).toBe("lane 5");                                         // the lane numbers follow the gel
+    await page.locator('[data-ctllay="before"]').dispatchEvent("click");
+    expect(await labels()).toEqual(["Ladder", `λ ${two[0]}`, `λ ${two[1]}`, "Uncut", two[0], two[1]]);
+    await expect(page.locator("table.results th.un .ln")).toHaveText("lane 4");
+    await page.click('[data-act="save"]');
+    await expect(page.locator(".savebar .msg")).toContainText("Saved");
+    expect(await db(page, `(() => { const e = D.restriction_digest_experiments[D.restriction_digest_experiments.length - 1]; return [e.control_on_same_gel, e.control_lane_layout]; })()`)).toEqual([true, "before"]);
+    // a separate control image: the two virtual digests are drawn apart again
+    await page.locator('details[data-sec="ctl"] [data-ctlsame="0"]').dispatchEvent("click");
+    expect(await labels()).toEqual(["Ladder", "Uncut", two[0], two[1]]);
+    await expect(page.locator('details[data-sec="ctl"] .ctlvirt svg')).toHaveCount(1);
   });
   test("Redo digest: one tick box with an info box; it shows on the phage page, the list and Data quality", async ({ page }) => {
     await open(page, "#/phage/p08/digest/xp08");
