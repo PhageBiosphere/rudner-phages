@@ -277,7 +277,12 @@ test.describe("Digest page", () => {
   test("a preset fills in the lanes", async ({ page }) => {
     await open(page, "#/phage/p11/digest/new");
     await page.click("[data-preset]");
-    await expect(page.locator('details[data-sec="enz"] summary')).toContainText("Ladder, Uncut, BamHI, SalI, KpnI");
+    await expect(page.locator('details[data-sec="enz"] > summary')).toContainText("Ladder, Uncut, BamHI, SalI, KpnI");
+    const other = page.locator('details[data-sec="oenz"]');                         // the single-enzyme tick boxes are folded away under "Other enzymes"
+    await expect(other.locator("> summary")).toContainText("Other enzymes");
+    expect(await other.evaluate((d) => d.open)).toBe(false);
+    await other.locator("> summary").click();
+    await expect(other.locator(".picks label.pick").first()).toBeVisible();
   });
   test("an uploaded genome FASTA is used for the virtual digest", async ({ page }) => {
     await open(page, "#/phage/p08/digest/xp08");
@@ -1098,7 +1103,7 @@ test.describe("Preset lists on the digest page", () => {
     await expect(cards).toHaveCount(2);
     const first = cards.filter({ hasText: "GC-rich" }).first();
     expect(await first.locator(".planes .pl").allInnerTexts()).toEqual([names.e0, names.e7, names.e4]);   // enzymes only: no Ladder or Uncut
-    await expect(page.locator(".pintro")).toContainText("The ladder and uncut lanes are added as well.");
+    await expect(page.locator(".pintro")).toHaveText("Preset lists");
     await expect(first).toContainText("3 enzymes");
     // e7 is only in the first list and e1 only in the second: those are the marked ones
     expect(await first.locator(".pl.diff").allInnerTexts()).toEqual([names.e7]);
