@@ -363,7 +363,7 @@ test.describe("Digest page", () => {
     await page.reload();
     await page.waitForSelector("table.list tbody tr");
     const row = page.locator('table.list tbody tr[data-go="#/phage/p08"]');
-    await expect(row.locator(".chip.warn", { hasText: "sequence not readable" })).toHaveCount(1);
+    await expect(row.locator(".chip.warn", { hasText: "sequence not uploaded" })).toHaveCount(1);
     await page.selectOption('select[data-lf="genome"]', "unreadable");
     await expect(page.locator("table.list tbody tr")).toHaveCount(1);
     await page.selectOption('select[data-lf="genome"]', "");
@@ -381,7 +381,7 @@ test.describe("Digest page", () => {
     await expect(page.locator(".note.warn", { hasText: "No virtual digest yet" })).toHaveCount(0);
     await page.evaluate(() => { location.hash = "#/"; });
     await page.waitForSelector("table.list tbody tr");
-    await expect(page.locator('table.list tbody tr[data-go="#/phage/p08"] .chip.warn', { hasText: "sequence not readable" })).toHaveCount(0);
+    await expect(page.locator('table.list tbody tr[data-go="#/phage/p08"] .chip.warn', { hasText: "sequence not uploaded" })).toHaveCount(0);
   });
   test("a lab digest image can be added from the Lab digest panel, as a picture or as a PDF", async ({ page }) => {
     await open(page, "#/phage/p08/digest/xp08");
