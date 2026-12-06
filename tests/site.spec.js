@@ -338,7 +338,9 @@ test.describe("Digest page", () => {
     await expect(page.locator('details[data-sec="gel"] summary')).toContainText("Link to the full-size original");
     await expect(page.locator('details[data-sec="gel"] input[data-upload]')).toHaveCount(0);      // the gel is added from the Lab digest panel only
     await expect(page.locator(".ctlfail")).toHaveCount(0);
-    await page.click('.savebar [data-control="false"]');
+    await expect(page.locator('.savebar [data-control]')).toHaveCount(0);                          // the question now sits in the Control section
+    await page.click('details[data-sec="ctl"] [data-control="false"]');
+    expect(await page.evaluate(() => { const q = document.querySelector(".ctlq"), w = document.querySelector("[data-ctlsame]"), f = document.querySelector(".ctlfail"); return [!!(w.compareDocumentPosition(q) & 4), !!(q.compareDocumentPosition(f) & 4)]; })).toEqual([true, true]);   // where, then the question, then which enzymes
     const names = await page.locator(".ctlfail button.why").allInnerTexts();
     expect(names.length).toBe(await page.locator("table.results thead th:not(.un)").count() - 1);   // one per enzyme
     await page.locator(".ctlfail button.why").nth(0).dispatchEvent("click");
@@ -349,7 +351,7 @@ test.describe("Digest page", () => {
     await expect(page.locator(".savebar .msg")).toContainText("Saved");
     const x = await db(page, `(() => { const e = D.restriction_digest_experiments.find((e) => e.restriction_digest_experiment_id === "xp08"); return [e.positive_control_passed, Object.values(e.control_results)]; })()`);
     expect(x).toEqual([false, ["No digestion"]]);
-    await page.click('.savebar [data-control="true"]');
+    await page.click('details[data-sec="ctl"] [data-control="true"]');
     await expect(page.locator(".ctlfail")).toHaveCount(0);
   });
   test("a genome on record that the site cannot read says so: on the list, and on the digest page with the places tried", async ({ page }) => {
