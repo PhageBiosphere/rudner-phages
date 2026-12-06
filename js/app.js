@@ -306,6 +306,7 @@
       const rest = [...D.saved.values()].sort((a, b) => (a.lane_number || 99) - (b.lane_number || 99));
       for (const r of rest) if (!D.lanes.some((L) => L.id === r.restriction_enzyme_id)) D.lanes.push(mk(r.restriction_enzyme_id));
     }
+    if (!D.controlPath && !D.saved.size && !Object.keys(D.controlCalls).length) D.controlSame = true;   // a digest not worked on yet: the control is taken to be on the lab gel image unless the user says otherwise
     if (!D.date && !D.saved.size) { D.date = todayLocal(); D.autoDate = D.date; }   // a digest with no results yet starts on today's date, until a gel image gives a better one; it can be changed under Gel image and date
     D.delAsk = false; D.snap = snapOf(D);
     S.cur = D.lanes.findIndex((L) => !L.sp && !L.observed); if (S.cur < 0) S.cur = D.lanes.findIndex((L) => !L.sp);
@@ -1311,7 +1312,7 @@
       S.busy = `Uploading (${Math.round(r.blob.size / 1024)} KB)…`; render();
       const up = await sb.storage.from(CFG.IMAGE_BUCKET).upload(path, r.blob, { contentType: "image/jpeg", upsert: false });
       if (up.error) throw up.error;
-      const ins = await sb.from("restriction_digest_experiments").insert({ restriction_digest_experiment_id: id, phage_id: S.phage.phage_id, gel_image_path: path, experiment_date: fileDay(file), lane_layout: [] });
+      const ins = await sb.from("restriction_digest_experiments").insert({ restriction_digest_experiment_id: id, phage_id: S.phage.phage_id, gel_image_path: path, experiment_date: fileDay(file), control_on_same_gel: true, lane_layout: [] });
       if (ins.error) throw ins.error;
       await loadBase(); await loadPhage(S.phage.phage_id);
       S.msg = `Digest image added.${pdfNote(r)} Use Add digest result on its card to record the enzymes and results.`;

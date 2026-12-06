@@ -129,6 +129,7 @@ test.describe("Digest page", () => {
   test("a new digest starts on today's date, then takes the date of its gel file", async ({ page }) => {
     await open(page, "#/phage/p08/digest/new");
     await page.waitForSelector(".savebar");
+    await expect(page.locator('details[data-sec="ctl"] [data-ctlsame="1"]')).toHaveClass(/on/);   // "On the lab gel image" is the default
     const today = await page.evaluate(() => { const d = new Date(), z = (n) => String(n).padStart(2, "0"); return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}`; });
     await expect(page.locator('input[data-f="date"]')).toHaveValue(today);
     // a gel image then gives the digest the file's own date
