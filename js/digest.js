@@ -86,5 +86,5 @@
     return { score: 1, note: "Very many small bands; hard to read" };
   }
 
-  window.Digest = { parseFasta, digest, gelSvg, MOD_TERMS, usefulness, LADDER_BP, LADDERS, esc };
+  window.Digest = { parseFasta, digest, gelSvg, ladderBands, MOD_TERMS, usefulness, LADDER_BP, LADDERS, esc };
 })();

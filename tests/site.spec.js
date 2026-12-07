@@ -202,10 +202,12 @@ test.describe("Digest page", () => {
     await page.addInitScript(() => { const c = window.__DB__.phage_catalog_public; c[2].lab_phage_id = "RUD-000700"; c[5].lab_phage_id = "RUD-000780"; c[6].lab_phage_id = "RUD-000781"; });
     await page.reload();
     await page.waitForSelector("table.list tbody tr");
-    await page.click("button.clsbtn");
+    await page.click("button.clsbtn[data-cls]");
     await expect(page.locator("table.list tbody tr")).toHaveCount(2);
-    await expect(page.locator("button.clsbtn")).toHaveClass(/on/);
-    await page.click("button.clsbtn");
+    await expect(page.locator(".classprog")).toContainText("2026 TMM progress");      // how far the class has got
+    await expect(page.locator(".classprog")).toContainText("of 2 have a gel image");
+    await expect(page.locator("button.clsbtn[data-cls]")).toHaveClass(/on/);
+    await page.click("button.clsbtn[data-cls]");
     expect(await page.locator("table.list tbody tr").count()).toBeGreaterThan(2);
   });
   test("Next from a digest onto a phage with no digest opens its phage page, and no file picker", async ({ page }) => {
@@ -349,7 +351,7 @@ test.describe("Digest page", () => {
     const x = () => db(page, `D.restriction_digest_experiments.find((e) => e.restriction_digest_experiment_id === "xp08").redo_needed`);
     expect(await x()).toBe(true);
     await page.evaluate(() => { location.hash = "#/phage/p08"; });
-    await expect(page.locator(".chip.bad", { hasText: "redo" })).toHaveCount(1);
+    await expect(page.locator("table.dres .chip.bad", { hasText: "redo" })).toHaveCount(1);
     await page.evaluate(() => { location.hash = "#/"; });
     await page.waitForSelector("table.list tbody tr");
     await expect(page.locator("table.list .chip.bad", { hasText: "redo" })).toHaveCount(1);
@@ -440,6 +442,64 @@ test.describe("Digest page", () => {
     await expect(page.locator(".pgels svg")).toHaveCount(1);
     const onPhage = await page.evaluate(() => [...document.querySelectorAll(".pgels svg text")].map((t) => t.textContent.trim()).filter((t) => /^(Ladder|Uncut|[A-Z][a-z]{2}[A-Z])/.test(t)));
     expect(onPhage).toEqual(onDigest);                                              // the same lanes, in the same order
+  });
+  test("results strip on the phage page, the Gel ≠ virtual filter, and the list's CSV", async ({ page }) => {
+    await open(page, "#/");
+    await page.addInitScript(() => {                                                  // one result that the sequence does not predict
+      const r = window.__DB__.restriction_digest_results.filter((x) => x.restriction_digest_experiment_id === "xp08");
+      r.forEach((x) => { x.virtual_digest_result = x.observed_result; });
+      r[0].observed_result = "No digestion"; r[0].virtual_digest_result = "Digestion";
+    });
+    await page.reload();
+    await page.waitForSelector("table.list tbody tr");
+    await expect(page.locator('table.list tbody tr[data-go="#/phage/p08"] .chip.warn', { hasText: "gel ≠ virtual" })).toHaveCount(1);
+    await page.click("button.misbtn");
+    await expect(page.locator('table.list tbody tr[data-go="#/phage/p08"]')).toHaveCount(1);
+    const n = await page.locator("table.list tbody tr").count();
+    const [dl] = await Promise.all([page.waitForEvent("download"), page.click('[data-act="listcsv"]')]);
+    expect(dl.suggestedFilename()).toMatch(/^phages_\d{4}-\d\d-\d\d\.csv$/);
+    const text = require("fs").readFileSync(await dl.path(), "utf8");
+    expect(text.split("\r\n")[0]).toContain("Lab ID,Phage,Host,Cluster,Genome (bp),Sequence,Digest image,Digests,Digests checked,Redo,Gel differs from virtual");
+    expect(text.trim().split("\r\n").length).toBe(n + 1);                         // the header and the rows left by the filter
+    await page.click("button.misbtn");
+    await page.evaluate(() => { location.hash = "#/phage/p08"; });
+    const strip = page.locator(".rstrip").first();
+    const enz = await db(page, `D.restriction_digest_experiments.find((e) => e.restriction_digest_experiment_id === "xp08").lane_layout.filter((t) => t !== "L" && t !== "U").length`);
+    await expect(strip.locator(".rs")).toHaveCount(enz);
+    await expect(strip.locator(".rs.diff")).toHaveCount(1);                           // outlined: the gel differs from the virtual digest
+    await expect(strip.locator(".rs.diff b")).toHaveText("✗");
+  });
+  test("Align to the gel photo: two clicks move and stretch the virtual gel", async ({ page }) => {
+    await page.setViewportSize({ width: 1300, height: 1400 });
+    await open(page, "#/phage/p08/digest/xp08");
+    await page.waitForSelector("table.results");
+    await expect(page.locator('[data-act="align"]')).toBeDisabled();                  // needs a photo and a sequence
+    const fasta = ">test genome\n" + "ACGT".repeat(3000) + "GGATCC" + "ACGT".repeat(3000) + "\n";
+    await page.setInputFiles("[data-genomeup]", { name: "p08.fasta", mimeType: "text/plain", buffer: Buffer.from(fasta) });
+    await expect(page.locator("#vgel svg")).toHaveCount(1);
+    await page.setInputFiles('#gels [data-upload="gel"]', path.join(__dirname, "fixtures", "gel.png"));
+    await expect(page.locator(".savebar .msg")).toContainText("Saved with this digest");
+    await page.addStyleTag({ content: "#guide{pointer-events:none !important} #gels .zoomwrap{min-height:420px}" });   // the test picture is tiny
+    await page.click('[data-act="align"]');
+    await expect(page.locator(".alignbar")).toContainText("step 1 of 2");
+    const zw = page.locator("#gels .zoomwrap"), d1 = 120, d2 = 380;            // distances down the photo: the wells, then the 1 kb band
+    let box = await zw.boundingBox();
+    await page.mouse.click(box.x + 30, box.y + d1);
+    await expect(page.locator(".alignbar")).toContainText("step 2 of 2");
+    await expect(page.locator(".alignbar select")).toHaveValue("1000");
+    box = await zw.boundingBox();
+    await page.mouse.click(box.x + 30, box.y + d2);
+    await expect(page.locator(".alignbar")).toHaveCount(0);
+    await expect(page.locator(".savebar .msg")).toContainText("Aligned");
+    const got = await page.evaluate(() => {
+      const svg = document.querySelector("#vgel svg").getBoundingClientRect();
+      const well = [...document.querySelectorAll("#vgel svg rect")].find((r) => r.getAttribute("rx") === "4").getBoundingClientRect().top;
+      const band = [...document.querySelectorAll("#vgel svg rect")].find((r) => r.querySelector("title") && r.querySelector("title").textContent === "Ladder: 1,000 bp").getBoundingClientRect();
+      const photo = document.querySelector("#gels .zoomwrap").getBoundingClientRect().top;   // the page shifts when the blue bar goes: measure from the photo
+      return { well: well - photo, band: band.top + band.height / 2 - photo };
+    });
+    expect(Math.abs(got.well - d1)).toBeLessThanOrEqual(2);                           // the wells line up with the first click
+    expect(Math.abs(got.band - d2)).toBeLessThanOrEqual(2);                           // and the 1 kb band with the second
   });
   test("a lab digest image can be added from the Lab digest panel, as a picture or as a PDF", async ({ page }) => {
     await open(page, "#/phage/p08/digest/xp08");
@@ -1189,9 +1249,9 @@ test.describe("Uncut lane", () => {
     await expect(page.locator("table.results tr.cmp td.un")).toHaveText("flagged for review");
     await expect(page.locator(".note.warn", { hasText: "more than one band" })).toHaveCount(1);
     // 2+ bands flags the digest; the reason is the reviewer's, behind a button
-    await expect(page.locator(".unwhy")).toContainText("flagged for the lab to review");
-    await expect(page.locator(".unwhy button.why")).toHaveCount(0);
-    await page.click(".unwhy button.whytog");
+    await expect(page.locator(".unflag")).toContainText("flagged for the lab to review");
+    await expect(page.locator(".unflag button")).toHaveCount(0);
+    await page.locator('details[data-sec="more"] > summary').click();                // the reviewer's row is under More options
     expect(await page.locator(".unwhy button.why").allInnerTexts()).toEqual(["Two phages", "Nicked DNA", "Digested", "Other", "Not sure"]);
     await page.locator(".unwhy button.why", { hasText: "Nicked DNA" }).click();
     await expect(page.locator(".unwhy button.why.on")).toHaveText("Nicked DNA");
@@ -1206,6 +1266,7 @@ test.describe("Uncut lane", () => {
     await page.evaluate(() => { location.hash = "#/phage/p08/digest/xp08"; });
     await page.waitForSelector("table.results");
     await expect(page.locator("table.results tbody tr").first().locator("td.un button.on")).toHaveText("2+ bands");
+    await expect(page.locator('details[data-sec="more"] > summary')).toContainText("reviewer: reason recorded");
     await expect(page.locator(".unwhy button.why.on")).toHaveText("Nicked DNA");
     await expect(page.locator(".unwhy input.whynote")).toHaveValue("two bands, about 30 and 20 kb");
     await page.locator("table.results tbody tr").first().locator("td.un button", { hasText: "1 band" }).click();
