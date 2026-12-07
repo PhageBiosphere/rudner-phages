@@ -426,6 +426,21 @@ test.describe("Digest page", () => {
     await page.waitForSelector("table.list tbody tr");
     await expect(page.locator('table.list tbody tr[data-go="#/phage/p08"] .chip.warn', { hasText: "sequence not uploaded" })).toHaveCount(0);
   });
+  test("the phage page shows the virtual digest beside each gel", async ({ page }) => {
+    await open(page, "#/phage/p08");
+    await expect(page.locator(".pgels")).toHaveCount(1);
+    await expect(page.locator(".pgels .empty").last()).toContainText("No genome sequence yet");   // nothing to cut yet
+    await page.evaluate(() => { location.hash = "#/phage/p08/digest/xp08"; });
+    await page.waitForSelector("table.results");
+    const fasta = ">test genome\n" + "ACGT".repeat(300) + "GGATCC" + "ACGT".repeat(300) + "\n";
+    await page.setInputFiles("[data-genomeup]", { name: "p08.fasta", mimeType: "text/plain", buffer: Buffer.from(fasta) });
+    await expect(page.locator("#vgel svg")).toHaveCount(1);
+    const onDigest = await page.evaluate(() => [...document.querySelectorAll("#vgel svg text")].map((t) => t.textContent.trim()).filter((t) => /^(Ladder|Uncut|[A-Z][a-z]{2}[A-Z])/.test(t)));
+    await page.evaluate(() => { location.hash = "#/phage/p08"; });
+    await expect(page.locator(".pgels svg")).toHaveCount(1);
+    const onPhage = await page.evaluate(() => [...document.querySelectorAll(".pgels svg text")].map((t) => t.textContent.trim()).filter((t) => /^(Ladder|Uncut|[A-Z][a-z]{2}[A-Z])/.test(t)));
+    expect(onPhage).toEqual(onDigest);                                              // the same lanes, in the same order
+  });
   test("a lab digest image can be added from the Lab digest panel, as a picture or as a PDF", async ({ page }) => {
     await open(page, "#/phage/p08/digest/xp08");
     await page.waitForSelector("table.results");
@@ -1204,14 +1219,17 @@ test.describe("Uncut lane", () => {
     expect(await saved()).toEqual([null, null]);          // the reason only applies to 2+ bands
     // a gel with no uncut control: None takes the lane out, and that is saved
     await page.locator("table.results td.un button", { hasText: "None" }).click();
-    await expect(page.locator("table.results th.un")).toHaveCount(0);
-    await expect(page.locator(".note.nouncut")).toContainText("No uncut lane on this gel");
+    await expect(page.locator("table.results th.un")).toHaveCount(1);        // the column stays, so the choice can be changed back
+    await expect(page.locator("table.results th.un .ln")).toHaveText("no lane");
+    await expect(page.locator("table.results td.un button.on")).toHaveText("None");
+    await expect(page.locator('details[data-sec="enz"] > summary')).not.toContainText("Uncut");
     await page.click('[data-act="save"]');
     await expect(page.locator(".savebar .msg")).toContainText("Saved");
     expect(await db(page, `(() => { const e = D.restriction_digest_experiments.find((e) => e.restriction_digest_experiment_id === "xp08"); return [e.uncut_lane_bands, e.lane_layout.includes("U")]; })()`)).toEqual(["none", false]);
-    await page.click(".note.nouncut button");                                // it can be put back
-    await expect(page.locator("table.results th.un")).toHaveCount(1);
-    await expect(page.locator(".note.nouncut")).toHaveCount(0);
+    await page.locator("table.results td.un button", { hasText: "1 band" }).click();   // a mistake: the gel has one, so it goes back where it was
+    await expect(page.locator("table.results td.un button.on")).toHaveText("1 band");
+    await expect(page.locator("table.results th.un .ln")).toHaveText(/^lane \d+$/);
+    await expect(page.locator('details[data-sec="enz"] > summary')).toContainText("Uncut");
   });
 
   test("the Data quality tab counts what the uncut lanes show", async ({ page }) => {
