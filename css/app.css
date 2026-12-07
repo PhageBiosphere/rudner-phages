@@ -276,3 +276,5 @@ details[data-sec="more"] .unwhy{margin:8px 0;padding:8px 12px;border:1px solid #
 .note.alignbar{background:#e8f0fe;border:1px solid #aecbfa;color:#174ea6}
 .gels.aligning .zoomwrap{cursor:crosshair;outline:2px dashed #1a73e8;outline-offset:2px}
 .gels.aligning .zoomwrap img{pointer-events:none}
+.gels details[data-sec="vopt"]{margin:4px 0 6px}
+.gels details[data-sec="vopt"] > summary{padding:4px 10px;font-size:12.5px}

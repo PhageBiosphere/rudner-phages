@@ -1586,10 +1586,10 @@
     const zt = zw.getBoundingClientRect().top;   // clicks are kept as distances down the photo, so a page that shifts between them does no harm
     if (S.align.step === 1) { S.align = { step: 2, y: ev.clientY - zt }; render(); return; }
     const err = alignApply(S.tab, zt + S.align.y, ev.clientY);
-    S.align = null; S.msg = err || "Aligned: the virtual digest now starts at the wells and its ladder matches the photo. Fine-tune under More options if needed.";
+    S.align = null; S.msg = err || "Aligned: the virtual digest now starts at the wells and its ladder matches the photo. Fine-tune with Virtual digest display if needed.";
     render();
   }, true);
-  // Sliders and label switches for the virtual gel; kept under "More options".
+  // Sliders and label switches for the virtual gel, in a closed section just above it.
   const voptBlock = () => `<details class="sec" data-sec="vopt"${S.open.vopt ? " open" : ""}><summary><b>Virtual digest display:</b> wells ${GEL_OPT.wells}px, height ${GEL_OPT.height}px, run time ${Math.round(GEL_OPT.run * 100)}%, labels <span class="sub">(change)</span></summary>
         <div class="row tools vopt">
         <span class="gelopt">Virtual digest: <label class="check" title="Moves the virtual digest down so its wells sit level with the wells in the lab image">wells <input type="range" min="0" max="400" step="2" value="${GEL_OPT.wells}" data-gelnum="wells"><output>${GEL_OPT.wells}px</output></label>
@@ -1615,7 +1615,7 @@
         <div><b>${k.title}</b>${from}${k.ctl ? "" : ` <label class="check gdate" title="The day the gel was run. A new digest takes the date of its gel file; change it here if that is wrong.">Date <input type="date" data-f="date" value="${esc(D.date)}"></label>`} <label class="btn mini" title="JPEG, PNG, TIFF or PDF. A TIFF, or a PDF's first page, is turned into an image.">${k.ctl && S.D.controlSame ? "Add a separate control image" : k.ownImg ? "Replace image" : k.ctl ? "Add a control digest image" : "Add a lab digest image"}<input type="file" accept="image/jpeg,image/png,image/webp,image/tiff,application/pdf,.pdf,.tif,.tiff" data-upload="${k.ctl ? "control" : "gel"}" hidden></label>${k.img ? ` <span class="zoomctl"><button class="mini" data-zoom="-1"${S.zoom.k > 1 ? "" : " disabled"} title="Zoom out">−</button><span class="sub">${Math.round(S.zoom.k * 100)}%</span><button class="mini" data-zoom="1"${S.zoom.k < 5 ? "" : " disabled"} title="Zoom in; then drag the image to move it">+</button><button class="mini" data-zoom="0"${S.zoom.k > 1 ? "" : " disabled"}>reset</button></span>
           <div class="zoomwrap${S.zoom.k > 1 ? " zoomed" : ""}">${picture(k.img, k.title, "big", ` draggable="false" style="transform:translate(${S.zoom.x}px,${S.zoom.y}px) scale(${S.zoom.k})"`)}</div>` : `<div class="empty">${empty}</div>`}
           ${k.img ? `<p class="tiny"><a href="${esc(k.img)}" target="_blank" rel="noopener">${needsConvert(k.img) ? `Open the original ${kindOf(k.img)}` : "Open the image"}</a>${!k.ctl && D.gelOriginal ? ` · <a href="${esc(D.gelOriginal)}" target="_blank" rel="noopener">full-size original</a> (lab members only)` : ""}${k.ctl && D.controlOriginal ? ` · <a href="${esc(D.controlOriginal)}" target="_blank" rel="noopener">full-size original</a> (lab members only)` : ""}</p>` : ""}</div>
-        <div><b>Virtual digest</b> <span class="sub">${!k.ctl && combined() ? `${esc(k.dnaName)} lanes and the control lanes (${ctlTag()} = ${esc(K("control").dnaName)}), in the order on the gel` : `${esc(k.dnaName)}, from the DNA sequence, same lane order`}</span><div id="vgel">${k.seq ? virtualGel(kind) : `<div class="empty">${esc(noSeq)}</div>`}</div></div>
+        <div><b>Virtual digest</b> <span class="sub">${!k.ctl && combined() ? `${esc(k.dnaName)} lanes and the control lanes (${ctlTag()} = ${esc(K("control").dnaName)}), in the order on the gel` : `${esc(k.dnaName)}, from the DNA sequence, same lane order`}</span>${voptBlock()}<div id="vgel">${k.seq ? virtualGel(kind) : `<div class="empty">${esc(noSeq)}</div>`}</div></div>
       </div>`;
   }
   function gelDetails() {
@@ -1657,12 +1657,10 @@
             ${noCtl(D) || combined() ? "" : `<div class="ctlvirt"><b>Virtual digest of the control</b> <span class="sub">${esc(K("control").dnaName)}, same lane order: what each lane should look like if the enzyme worked</span>
               ${S.control && S.control.seq ? virtualGel("control") : `<div class="empty">${esc((S.control && S.control.error) || "Loading the control sequence…")}</div>`}</div>`}
             <div class="row"${noCtl(D) ? " hidden" : ""}><button data-tab="control" title="Opens the control gel beside its virtual digest, to record a result for each enzyme and to choose the control DNA">Record the control result for each enzyme ▸</button></div></details>
-          <details class="sec" data-sec="more"${S.open.more ? " open" : ""}><summary><b>More options</b> <span class="sub">${["virtual digest display", `full-size original: ${D.gelOriginal ? "link added" : "none"}`].concat(D.uncut === "multiple" ? [`reviewer: ${D.uncutWhy ? "reason recorded" : "no reason yet"}`] : []).join(" · ")}</span></summary>
-            ${voptBlock()}
+          <details class="sec" data-sec="more"${S.open.more ? " open" : ""}><summary><b>More options</b> <span class="sub">${[`full-size original: ${D.gelOriginal ? "link added" : "none"}`].concat(D.uncut === "multiple" ? [`reviewer: ${D.uncutWhy ? "reason recorded" : "no reason yet"}`] : []).join(" · ")}</span></summary>
             <details class="sec" data-sec="gel"${openGel ? " open" : ""}><summary><b>Link to the full-size original</b> <span class="sub">${D.gelOriginal ? "link added" : "optional"}</span></summary>${gelDetails()}</details>
             ${D.uncut === "multiple" && D.lanes.some((L) => L.sp === "uncut") ? `<div class="unwhy"><div class="whyrow"><b>Reviewer: why does the uncut lane show 2+ bands?</b> ${UNCUT_WHY.map((w) => `<button class="why ${D.uncutWhy === w[0] ? "on" : ""}" data-uwhy="${w[0]}" title="${w[2]}">${w[1]}</button>`).join("")}
               <input type="text" class="whynote" data-f="uncutNote" maxlength="300" value="${esc(D.uncutNote || "")}" placeholder="${D.uncutWhy === "other" ? "Describe the reason" : "Note (optional), e.g. sizes of the bands"}"></div></div>` : ""}</details>`}
-      ${ctl ? `<details class="sec" data-sec="more"${S.open.more ? " open" : ""}><summary><b>More options</b> <span class="sub">virtual digest display</span></summary>${voptBlock()}</details>` : ""}
       <div class="savebar">
         <button class="primary" data-act="save"${S.busy ? " disabled" : ""}>Save</button>
         <span class="stepper"><button data-act="saveprev"${S.busy ? " disabled" : ""} title="Saves any changes, then opens the previous phage in the Phages tab's list (its order and filters). Keyboard: Ctrl + ←">◀ Previous</button><span class="pos" title="This phage's place in the Phages tab's list">${phagePos()}</span><button data-act="savenext"${S.busy ? " disabled" : ""} title="Saves any changes, then opens the next phage in the Phages tab's list (its order and filters). Keyboard: Ctrl + →">Next ▶</button></span>
