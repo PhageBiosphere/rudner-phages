@@ -71,9 +71,12 @@ test.describe("Phage page", () => {
     await card.locator("table.dres a.btn").click();
     await expect(page).toHaveURL(/#\/phage\/p01\/digest\/xp01$/);
   });
-  test("a phage with no digest offers Add digest result", async ({ page }) => {
+  test("Add digest result shows only once the phage has a digest image", async ({ page }) => {
     await open(page, "#/phage/p11");
-    await expect(page.locator(".imgbox a.btn.primary")).toHaveText("Add digest result");
+    await expect(page.locator(".imgbox")).toContainText("No digest image yet");
+    await expect(page.locator(".imgbox a.btn", { hasText: "Add digest result" })).toHaveCount(0);
+    await page.setInputFiles("[data-replicate]", path.join(__dirname, "fixtures", "gel.png"));
+    await expect(page.locator(".imgbox a.btn.primary", { hasText: "Add digest result" })).toHaveCount(1);
   });
 });
 
