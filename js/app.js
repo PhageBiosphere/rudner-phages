@@ -1511,7 +1511,8 @@
     if (!D.lanes.length) return '<p class="sub">The predicted bands appear here once a lane is added.</p>';
     return `<div class="gelscroll" style="padding-top:${GEL_OPT.wells}px">${DG.gelSvg(gelLanes(kind || "digest"), Object.assign(gelOpt(), extra || {}))}</div>${extra || D.lanes.some((L) => L.sp === "ladder") ? "" : '<p class="tiny">A 1 kb ladder is drawn first for scale; it is not one of your lanes.</p>'}`;
   }
-  const ROW_GEL = { laneW: 34 };   // narrower lanes, so the gel images and both virtual digests fit on one row
+  // Narrower lanes, so the gel images and the virtual digests fit on one row; narrower still when a separate control image makes four panels.
+  const rowGel = () => ({ laneW: S.D && !noCtl(S.D) && !S.D.controlSame && !S.D.shows.lab_virtual && !S.D.shows.control_virtual ? 28 : 34 });
   function genomeBox() {
     const g = S.genome;
     // A genome belongs in the lab database (added through the sequencing tracker). The upload here is a stopgap for a
@@ -1662,8 +1663,8 @@
         <span class="sub">${k.ownImg ? "image added" : k.img ? `showing the image from ${srcName(k.img)}` : "no image yet"}</span>
         <label class="check gdate" title="The day the gel was run. A new digest takes the date of its gel file; change it here if that is wrong.">Date <input type="date" data-f="date" value="${esc(D.date)}"></label>
         <span class="shows"><span class="sub">The image also shows:</span>
-          ${tick("lab_virtual", "virtual lab digest", D.shows.lab_virtual, "A virtual digest of the phage is part of the picture")}
-          ${tick("control_virtual", "virtual control digest", D.shows.control_virtual, "A virtual digest of the control DNA is part of the picture")}</span></div>
+          ${tick("lab_virtual", "virtual lab digest", D.shows.lab_virtual, "Tick when a virtual digest of the phage is part of the picture. The site then does not draw its own beside it.")}
+          ${tick("control_virtual", "virtual control digest", D.shows.control_virtual, "Tick when a virtual digest of the control DNA is part of the picture. The site then does not draw its own beside it.")}</span></div>
       <div class="row ctlrow"><b>Control digest</b>
         <span class="rgroup">${opt("ctlwhere", "1", !none && D.controlSame, "on this image", "The control lanes are on the same picture as the phage digest")}${opt("ctlwhere", "0", !none && !D.controlSame, "separate image", "The control was run or photographed separately")}${opt("ctlwhere", "none", none, "no control", "No control digest was run with this gel")}</span>
         ${!none && !D.controlSame ? `<label class="btn mini" title="JPEG, PNG, TIFF or PDF">${D.controlPath ? "Replace the control image" : "Add the control image"}<input type="file" accept="image/jpeg,image/png,image/webp,image/tiff,application/pdf,.pdf,.tif,.tiff" data-upload="control" hidden></label>` : ""}
@@ -1678,18 +1679,18 @@
     const D = S.D, k = K("digest"), none = noCtl(D), sep = !none && !D.controlSame, cimg = sep ? publicUrl(D.controlPath) : "";
     const noSeq = S.genome && S.genome.loading ? "Reading the genome…" : "No genome sequence yet, so no virtual digest.";
     return `${S.align ? `<div class="note alignbar"><b>Align, step ${S.align.step} of 2.</b> ${S.align.step === 1 ? "Click the <b>wells</b> on the gel photo: the top of the lanes, where the DNA was loaded." : `Now click the ladder's <select data-alignbp>${alignBands("digest").map((bp) => `<option value="${bp}"${bp === S.alignBp ? " selected" : ""}>${bp >= 1000 ? bp / 1000 + " kb" : bp + " bp"}</option>`).join("")}</select> band on the gel photo.`} <button class="mini" data-act="alignoff">Cancel</button></div>` : ""}
-      <div class="gels fourup${S.align ? " aligning" : ""}" id="gels">
+      <div class="gels fourup${sep ? " four" : ""}${S.align ? " aligning" : ""}" id="gels">
         ${S.guide.on ? `<div class="guide" id="guide" style="top:${S.guide.y}px" title="Drag up or down to compare band positions"><span>drag</span></div>` : ""}
         <div class="gp photo"><div class="gph"><b>Gel image</b>${k.img && !k.ownImg ? ` <span class="sub">from ${srcName(k.img)}</span>` : ""}${k.img ? ` <span class="zoomctl"><button class="mini" data-zoom="-1"${S.zoom.k > 1 ? "" : " disabled"} title="Zoom out">−</button><span class="sub">${Math.round(S.zoom.k * 100)}%</span><button class="mini" data-zoom="1"${S.zoom.k < 5 ? "" : " disabled"} title="Zoom in; then drag the image to move it">+</button><button class="mini" data-zoom="0"${S.zoom.k > 1 ? "" : " disabled"}>reset</button></span>` : ""} <span class="gelopt gladder"><label class="check">Ladder <select data-f="ladder" data-redraw><option value="">generic 1 kb</option>${CFG.LADDERS.concat(D.ladder && !CFG.LADDERS.includes(D.ladder) ? [D.ladder] : []).map((n) => `<option${n === D.ladder ? " selected" : ""}>${esc(n)}</option>`).join("")}</select></label></span></div>
           ${k.img ? `<div class="zoomwrap${S.zoom.k > 1 ? " zoomed" : ""}">${picture(k.img, "Gel image", "big", ` draggable="false" style="transform:translate(${S.zoom.x}px,${S.zoom.y}px) scale(${S.zoom.k})"`)}</div>
           <p class="tiny"><a href="${esc(k.img)}" target="_blank" rel="noopener">${needsConvert(k.img) ? `Open the original ${kindOf(k.img)}` : "Open the image"}</a>${D.gelOriginal ? ` · <a href="${esc(D.gelOriginal)}" target="_blank" rel="noopener">full-size original</a>` : ""}</p>` : '<div class="empty">No digest image yet. Use <b>Add a digest image</b> in step 1.</div>'}</div>
         ${sep ? `<div class="gp photo ctlphoto"><div class="gph"><b>Control image</b></div>${cimg ? `<div class="zoomwrap">${picture(cimg, "Control image", "big", ' draggable="false"')}</div><p class="tiny"><a href="${esc(cimg)}" target="_blank" rel="noopener">Open the image</a></p>` : '<div class="empty">No control image yet. Use <b>Add the control image</b> in step 1.</div>'}</div>` : ""}
-        <div class="gp virt"><div class="gph"><b>Virtual lab digest</b> <span class="sub">${esc(k.dnaName)}</span></div><div id="vgel">${k.seq ? virtualGel("digest", ROW_GEL) : `<div class="empty">${esc(noSeq)}</div>`}</div></div>
-        ${none ? "" : `<div class="gp virt ctlvirt"><div class="gph"><b>Virtual control digest</b> <span class="sub">${esc(K("control").dnaName)}</span></div><div id="vgelc">${S.control && S.control.seq ? virtualGel("control", Object.assign({ scale: false }, ROW_GEL)) : `<div class="empty">${esc((S.control && S.control.error) || "Loading the control sequence…")}</div>`}</div></div>`}
+        ${D.shows.lab_virtual ? "" : `<div class="gp virt"><div class="gph"><b>Virtual lab digest</b> <span class="sub">${esc(k.dnaName)}</span></div><div id="vgel">${k.seq ? virtualGel("digest", rowGel()) : `<div class="empty">${esc(noSeq)}</div>`}</div></div>`}
+        ${none || D.shows.control_virtual ? "" : `<div class="gp virt cvirt"><div class="gph"><b>Virtual control digest</b> <span class="sub">${esc(K("control").dnaName)}</span></div><div id="vgelc">${S.control && S.control.seq ? virtualGel("control", Object.assign({ scale: false }, rowGel())) : `<div class="empty">${esc((S.control && S.control.error) || "Loading the control sequence…")}</div>`}</div></div>`}
       </div>
       <div class="row tools">
         <label class="check"><input type="checkbox" data-guide${S.guide.on ? " checked" : ""}>guide line</label>
-        <button class="mini" data-act="align"${k.img && k.seq && D.lanes.length ? "" : " disabled"} title="Lines the virtual digests up with the gel photo: you click the wells and one ladder band on the photo, and the virtual gels are moved and stretched to match">Align to the gel photo</button>
+        <button class="mini" data-act="align"${k.img && k.seq && D.lanes.length && !D.shows.lab_virtual ? "" : " disabled"} title="Lines the virtual digests up with the gel photo: you click the wells and one ladder band on the photo, and the virtual gels are moved and stretched to match">Align to the gel photo</button>
         <span class="dl">Download: <button class="mini" data-dl="lab"${k.img ? "" : " disabled"}>gel image</button><button class="mini" data-dl="virtual"${k.seq && D.lanes.length ? "" : " disabled"}>virtual digest</button><button class="mini" data-dl="both"${k.img && k.seq && D.lanes.length ? "" : " disabled"}>both together</button></span>
       </div>
       ${voptBlock()}`;
@@ -2079,8 +2080,8 @@
     if (t.dataset.gelnum === "run") GEL_OPT.run = Number(t.value) / 100; else GEL_OPT[t.dataset.gelnum] = Number(t.value);
     const o = t.parentElement.querySelector("output"); if (o) o.textContent = t.dataset.gelnum === "run" ? `${t.value}%` : `${t.value}px`;
     const row = !!document.querySelector(".gels.fourup");
-    const v = document.getElementById("vgel"); if (v && K(S.tab).seq) v.innerHTML = virtualGel(S.tab, row ? ROW_GEL : null);
-    const vc = document.getElementById("vgelc"); if (vc && S.control && S.control.seq) vc.innerHTML = virtualGel("control", Object.assign({ scale: false }, ROW_GEL));
+    const v = document.getElementById("vgel"); if (v && K(S.tab).seq) v.innerHTML = virtualGel(S.tab, row ? rowGel() : null);
+    const vc = document.getElementById("vgelc"); if (vc && S.control && S.control.seq) vc.innerHTML = virtualGel("control", Object.assign({ scale: false }, rowGel()));
   });
   // The guide line is dragged directly; its position is kept when the page redraws.
   document.addEventListener("pointerdown", (ev) => {

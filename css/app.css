@@ -311,7 +311,10 @@ h4.step .redoh.on b{color:#b3261e}
 .gels.fourup .gp.virt{flex:0 0 auto;max-width:42%}
 .gels.fourup .gph{min-height:26px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .gels.fourup .gp.virt .gelscroll{overflow-x:auto}
-.gels.fourup .ctlvirt{margin:0}
 .gels.fourup .gph .gladder{margin-left:8px}
 .gels.fourup .gph .gladder select{padding:2px 6px;font-size:12.5px;max-width:190px}
 .gels.fourup .gp.photo .gph{overflow:visible;white-space:normal}
+.gels.fourup .gp.photo .zoomwrap img.big{max-height:560px}
+.gels.fourup.four .gph{min-height:58px}
+.gels.fourup.four .gp.photo{min-width:250px}
+.gels.fourup.four .gp.virt{max-width:30%}

@@ -332,6 +332,17 @@ test.describe("Digest page", () => {
     expect(await labels("#vgel")).toEqual(await labels("#vgelc"));                  // the same lanes in the same order, each on its own gel
     const tops = await page.evaluate(() => [...document.querySelectorAll("#gels .gp")].map((e) => Math.round(e.getBoundingClientRect().top)));
     expect(new Set(tops).size).toBe(1);                                             // one row
+    // both virtual gels start at the same height, whatever the wells setting
+    await page.evaluate(() => { const r = document.querySelector('input[data-gelnum="wells"]'); r.value = 40; r.dispatchEvent(new Event("input", { bubbles: true })); r.dispatchEvent(new Event("change", { bubbles: true })); });
+    const gelTops = await page.evaluate(() => ["#vgel", "#vgelc"].map((q) => Math.round(document.querySelector(q + " svg").getBoundingClientRect().top)));
+    expect(gelTops[0]).toBe(gelTops[1]);
+    // a virtual digest that is part of the picture is not drawn again
+    await page.locator('[data-shows="control_virtual"]').check();
+    expect(await page.locator("#gels .gph b").allInnerTexts()).toEqual(["Gel image", "Virtual lab digest"]);
+    await page.locator('[data-shows="lab_virtual"]').check();
+    expect(await page.locator("#gels .gph b").allInnerTexts()).toEqual(["Gel image"]);
+    await page.locator('[data-shows="lab_virtual"]').uncheck();
+    await page.locator('[data-shows="control_virtual"]').uncheck();
     // a separate control image adds a fourth panel; no control leaves two
     await page.locator('[data-ctlwhere="0"]').check();
     expect(await page.locator("#gels .gph b").allInnerTexts()).toEqual(["Gel image", "Control image", "Virtual lab digest", "Virtual control digest"]);
