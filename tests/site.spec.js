@@ -71,6 +71,29 @@ test.describe("Phage page", () => {
     await card.locator("table.dres a.btn").click();
     await expect(page).toHaveURL(/#\/phage\/p01\/digest\/xp01$/);
   });
+  test("a phage opens straight on its digest; its own page is kept for phages with several digests", async ({ page }) => {
+    await open(page, "#/");
+    await page.addInitScript(() => {                                                  // p08 gets a second digest
+      const D = window.__DB__, x = D.restriction_digest_experiments.find((e) => e.restriction_digest_experiment_id === "xp08");
+      D.restriction_digest_experiments.push(Object.assign({}, x, { restriction_digest_experiment_id: "xp08b", experiment_date: "2026-11-01" }));
+    });
+    await page.reload();
+    await page.waitForSelector("table.list tbody tr");
+    await expect(page.locator('table.list tbody tr[data-pid="p11"]')).toHaveAttribute("data-go", "#/phage/p11/digest/new");       // no digest: a new one
+    await expect(page.locator('table.list tbody tr[data-pid="p09"]')).toHaveAttribute("data-go", "#/phage/p09/digest/xp09");      // one digest: that one
+    await expect(page.locator('table.list tbody tr[data-pid="p08"]')).toHaveAttribute("data-go", "#/phage/p08");                 // several: the phage's page, to choose
+    await page.locator('table.list tbody tr[data-pid="p11"] td').first().click();
+    await page.waitForSelector(".savebar");
+    await expect(page.locator(".imgblock label.btn", { hasText: "Add a digest image" })).toBeVisible();
+    await expect(page.locator(".pnav a").first()).toHaveText("← All phages");
+    await page.evaluate(() => { location.hash = "#/phage/p09/digest/xp09"; });
+    await page.waitForSelector(".savebar");
+    await expect(page.locator('.pnav a[href="#/phage/p09/digest/new"]')).toHaveText("+ another digest for this phage");
+    await page.evaluate(() => { location.hash = "#/phage/p08/digest/xp08"; });
+    await page.waitForSelector(".savebar");
+    await expect(page.locator(".pnav a").first()).toHaveAttribute("href", "#/phage/p08");
+    await expect(page.locator(".pnav a").first()).toContainText("all 2 digests");
+  });
   test("Add digest result shows only once the phage has a digest image", async ({ page }) => {
     await open(page, "#/phage/p11");
     await expect(page.locator(".imgbox")).toContainText("No digest image yet");
@@ -149,25 +172,25 @@ test.describe("Digest page", () => {
   });
   test("Previous and Next save changes and walk the Phages tab's list; the phage page has the same pair", async ({ page }) => {
     await open(page, "#/");
-    const ids = await page.evaluate(() => [...document.querySelectorAll("table.list tbody tr")].map((r) => r.dataset.go.split("/").pop()));
+    const ids = await page.evaluate(() => [...document.querySelectorAll("table.list tbody tr")].map((r) => r.dataset.pid));
     const k = ids.indexOf("p08");
     await page.evaluate(() => { location.hash = "#/phage/p08/digest/xp08"; });
     await page.waitForSelector("table.results");
     await page.locator("table.results td.un button", { hasText: "2+ bands" }).click();      // an unsaved change
     await page.click('.savebar [data-act="savenext"]');
-    await expect(page).toHaveURL(new RegExp(`#/phage/${ids[k + 1]}(/digest/x${ids[k + 1]})?$`));
+    await expect(page).toHaveURL(new RegExp(`#/phage/${ids[k + 1]}/digest/(x${ids[k + 1]}|new)$`));
     expect(await db(page, `D.restriction_digest_experiments.find((e) => e.restriction_digest_experiment_id === "xp08").uncut_lane_bands`)).toBe("multiple");
     await page.evaluate(() => { location.hash = "#/phage/p08/digest/xp08"; });
     await page.waitForSelector("table.results");
     await page.click('.savebar [data-act="saveprev"]');
-    await expect(page).toHaveURL(new RegExp(`#/phage/${ids[k - 1]}(/digest/x${ids[k - 1]})?$`));
-    // the phage page
+    await expect(page).toHaveURL(new RegExp(`#/phage/${ids[k - 1]}/digest/(x${ids[k - 1]}|new)$`));
+    // the phage page (kept for phages with several digests): its pair leads straight to the neighbours' digests
     await page.evaluate(() => { location.hash = "#/phage/p08"; });
-    await expect(page.locator(".pnav a.pnext")).toHaveAttribute("href", `#/phage/${ids[k + 1]}`);
-    await expect(page.locator(".pnav a.pprev")).toHaveAttribute("href", `#/phage/${ids[k - 1]}`);
+    await expect(page.locator(".pnav a.pnext")).toHaveAttribute("href", new RegExp(`^#/phage/${ids[k + 1]}/digest/(x${ids[k + 1]}|new)$`));
+    await expect(page.locator(".pnav a.pprev")).toHaveAttribute("href", new RegExp(`^#/phage/${ids[k - 1]}/digest/(x${ids[k - 1]}|new)$`));
     await page.click(".pnav a.pnext");
-    await expect(page.locator(".phead")).toBeVisible();
-    await expect(page).toHaveURL(new RegExp(`#/phage/${ids[k + 1]}$`));
+    await page.waitForSelector(".savebar");
+    await expect(page).toHaveURL(new RegExp(`#/phage/${ids[k + 1]}/digest/(x${ids[k + 1]}|new)$`));
     await page.evaluate((id) => { location.hash = `#/phage/${id}`; }, ids[0]);               // the first phage has no previous
     await expect(page.locator(".pnav span.pprev.off")).toHaveCount(1);
   });
@@ -178,24 +201,29 @@ test.describe("Digest page", () => {
     await page.fill("#hq", "phage08");
     await expect(page.locator("#hqlist a").first()).toContainText("Phage08");
     await page.keyboard.press("Enter");
-    await expect(page).toHaveURL(/#\/phage\/p08$/);
-    await expect(page.locator(".phead")).toContainText("Phage08");
-    const id = (await page.locator(".phead .sub").first().innerText()).replace(/\D/g, "");
+    await expect(page).toHaveURL(/#\/phage\/p08\/digest\/xp08$/);                 // a phage with one digest opens on that digest
+    await page.waitForSelector(".savebar");
+    await expect(page.locator(".card h2")).toContainText("Phage08");
+    await expect(page.locator(".pnav a").first()).toHaveText("← All phages");
+    const id = (await page.locator(".card h2 .sub").first().innerText()).match(/ID (\d+)/)[1];
     await page.fill("#hq", String(parseInt(id, 10)));
     await expect(page.locator("#hqlist a").first()).toContainText("Phage08");
     await page.fill("#hq", "zzzz");
     await expect(page.locator("#hqlist .none")).toHaveText("No phage matches");
     await page.keyboard.press("Escape");
     // position and Ctrl + arrows on the phage page
+    await page.evaluate(() => { location.hash = "#/phage/p08"; });
+    await expect(page.locator(".phead")).toContainText("Phage08");
     const pos = await page.locator(".pnav .pos").innerText();
     expect(pos).toMatch(/^\d+ of \d+$/);
     const nextHref = await page.locator(".pnav a.pnext").getAttribute("href");
     await page.locator("body").click({ position: { x: 5, y: 300 } });
     await page.keyboard.press("Control+ArrowRight");
     await expect(page).toHaveURL(new RegExp(nextHref.replace("#", "#") + "$"));
-    await expect(page.locator(".pnav a.pprev")).toHaveAttribute("href", "#/phage/p08");   // the next phage's page has loaded
+    await page.waitForSelector(".savebar");                                         // the next phage's digest has loaded
+    await page.locator("body").click({ position: { x: 5, y: 300 } });
     await page.keyboard.press("Control+ArrowLeft");
-    await expect(page).toHaveURL(/#\/phage\/p08$/);
+    await expect(page).toHaveURL(/#\/phage\/p08\/digest\/xp08$/);
     // the digest page shows the same position between Previous and Next
     await page.evaluate(() => { location.hash = "#/phage/p08/digest/xp08"; });
     await page.waitForSelector(".savebar");
@@ -214,19 +242,19 @@ test.describe("Digest page", () => {
     await page.click("button.clsbtn[data-cls]");
     expect(await page.locator("table.list tbody tr").count()).toBeGreaterThan(2);
   });
-  test("Next from a digest onto a phage with no digest opens its phage page, and no file picker", async ({ page }) => {
+  test("Next from a digest onto a phage with no digest opens a new digest for it, and no file picker", async ({ page }) => {
     await open(page, "#/");
     await page.addInitScript(() => { const D = window.__DB__; D.restriction_digest_results = D.restriction_digest_results.filter((r) => r.restriction_digest_experiment_id !== "xp07"); D.restriction_digest_experiments = D.restriction_digest_experiments.filter((e) => e.restriction_digest_experiment_id !== "xp07"); });
     await page.reload();
     await page.waitForSelector("table.list tbody tr");
-    const ids = await page.evaluate(() => [...document.querySelectorAll("table.list tbody tr")].map((r) => r.dataset.go.split("/").pop()));
+    const ids = await page.evaluate(() => [...document.querySelectorAll("table.list tbody tr")].map((r) => r.dataset.pid));
     const k = ids.indexOf("p07"), before = ids[k - 1];
     await page.evaluate((b) => { location.hash = `#/phage/${b}/digest/x${b}`; }, before);
     await page.waitForSelector(".savebar");
     let picked = 0; page.on("filechooser", () => { picked += 1; });
     await page.click('.savebar [data-act="savenext"]');
-    await expect(page).toHaveURL(/#\/phage\/p07$/);
-    await expect(page.locator(".phead")).toBeVisible();
+    await expect(page).toHaveURL(/#\/phage\/p07\/digest\/new$/);
+    await expect(page.locator(".imgblock label.btn", { hasText: "Add a digest image" })).toBeVisible();
     await page.waitForTimeout(400);
     expect(picked).toBe(0);
   });
@@ -252,8 +280,8 @@ test.describe("Digest page", () => {
     let asked = 0;
     page.on("dialog", (d) => { asked += 1; d.dismiss().catch(() => {}); });
     await page.click('[data-act="cancel"]');
-    await expect(page).toHaveURL(/#\/phage\/p08$/);
-    await expect(page.locator(".phead")).toContainText("Phage08");
+    await expect(page).toHaveURL(/#\/$/);                                           // one digest only: back to the list
+    await page.waitForSelector("table.list tbody tr");
     expect(asked).toBe(0);
     expect(await db(page, `D.restriction_digest_results.find((r) => r.restriction_digest_experiment_id === "xp08" && r.restriction_enzyme_id === "e0").observed_result`)).toBe("Digestion");
   });
@@ -261,7 +289,7 @@ test.describe("Digest page", () => {
     await open(page, "#/phage/p09/digest/xp09");
     await page.click('[data-act="del"]');
     await page.click('[data-act="delyes"]');
-    await expect(page).toHaveURL(/#\/phage\/p09$/);
+    await expect(page).toHaveURL(/#\/$/);                                           // its only digest is gone: back to the list
     expect(await db(page, `D.restriction_digest_experiments.some((e) => e.restriction_digest_experiment_id === "xp09") || D.restriction_digest_results.some((r) => r.restriction_digest_experiment_id === "xp09")`)).toBe(false);
     const other = await browser.newPage();
     await open(other, "#/phage/p08/digest/xp08", "student");
@@ -277,7 +305,7 @@ test.describe("Digest page", () => {
     await ed.waitForSelector(".savebar");
     await ed.click('[data-act="del"]');
     await ed.click('[data-act="delyes"]');
-    await expect(ed).toHaveURL(/#\/phage\/p07$/);
+    await expect(ed).toHaveURL(/#\/$/);
     await ed.close();
   });
   test("a preset fills in the lanes", async ({ page }) => {
@@ -434,7 +462,7 @@ test.describe("Digest page", () => {
     await page.route("https://example.sharepoint.com/**", (r) => r.fulfill({ status: 403, body: "sign in" }));
     await page.reload();
     await page.waitForSelector("table.list tbody tr");
-    const row = page.locator('table.list tbody tr[data-go="#/phage/p08"]');
+    const row = page.locator('table.list tbody tr[data-pid="p08"]');
     await expect(row.locator(".chip.warn", { hasText: "sequence not uploaded" })).toHaveCount(1);
     await page.selectOption('select[data-lf="genome"]', "unreadable");
     await expect(page.locator("table.list tbody tr")).toHaveCount(1);
@@ -453,7 +481,7 @@ test.describe("Digest page", () => {
     await expect(page.locator(".note.warn", { hasText: "No virtual digest yet" })).toHaveCount(0);
     await page.evaluate(() => { location.hash = "#/"; });
     await page.waitForSelector("table.list tbody tr");
-    await expect(page.locator('table.list tbody tr[data-go="#/phage/p08"] .chip.warn', { hasText: "sequence not uploaded" })).toHaveCount(0);
+    await expect(page.locator('table.list tbody tr[data-pid="p08"] .chip.warn', { hasText: "sequence not uploaded" })).toHaveCount(0);
   });
   test("the phage page shows the virtual digest beside each gel", async ({ page }) => {
     await open(page, "#/phage/p08");
@@ -479,9 +507,9 @@ test.describe("Digest page", () => {
     });
     await page.reload();
     await page.waitForSelector("table.list tbody tr");
-    await expect(page.locator('table.list tbody tr[data-go="#/phage/p08"] .chip.warn', { hasText: "gel ≠ virtual" })).toHaveCount(1);
+    await expect(page.locator('table.list tbody tr[data-pid="p08"] .chip.warn', { hasText: "gel ≠ virtual" })).toHaveCount(1);
     await page.click("button.misbtn");
-    await expect(page.locator('table.list tbody tr[data-go="#/phage/p08"]')).toHaveCount(1);
+    await expect(page.locator('table.list tbody tr[data-pid="p08"]')).toHaveCount(1);
     const n = await page.locator("table.list tbody tr").count();
     const [dl] = await Promise.all([page.waitForEvent("download"), page.click('[data-act="listcsv"]')]);
     expect(dl.suggestedFilename()).toMatch(/^phages_\d{4}-\d\d-\d\d\.csv$/);
@@ -793,7 +821,7 @@ test.describe("Scrolling tables", () => {
     await page.evaluate(() => { const b = document.querySelector(".listbox"); b.scrollTop = 40; b.dispatchEvent(new Event("scroll")); });
     expect(await page.evaluate(() => document.querySelector(".listbox").scrollTop)).toBe(40);
     await page.locator("table.list tbody tr").nth(5).locator("td").nth(2).click();
-    await expect(page.locator(".phead")).toBeVisible();
+    await page.waitForSelector(".savebar");
     await page.goBack();
     await expect(page.locator("table.list tbody tr")).toHaveCount(12);
     expect(await cells(page.locator("table.list tbody tr td:first-child"))).toEqual(order);
@@ -810,7 +838,7 @@ test.describe("Scrolling tables", () => {
   test("Check next digest opens the first one in the list that needs checking", async ({ page }) => {
     await open(page, "#/");
     await page.locator("th[data-sort]").first().click();   // names Z to A
-    const first = await page.evaluate(() => [...document.querySelectorAll("table.list tbody tr")].map((r) => r.dataset.go.split("/").pop()).find((id) => (window.__DB__.restriction_digest_experiments.some((e) => e.phage_id === id && !e.results_checked))));
+    const first = await page.evaluate(() => [...document.querySelectorAll("table.list tbody tr")].map((r) => r.dataset.pid).find((id) => (window.__DB__.restriction_digest_experiments.some((e) => e.phage_id === id && !e.results_checked))));
     await expect(page.locator(".pager")).toContainText("10 to check in this list");
     await page.click('[data-act="checknext"]');
     await expect(page).toHaveURL(new RegExp(`#/phage/${first}/digest/x${first}$`));
@@ -918,11 +946,10 @@ test.describe("Genome upload and checking order", () => {
     await open(page, "#/");
     await page.selectOption('select[data-lf="digest"]', "tocheck");
     // the list starts with the newest lab ID first
-    const ids = await page.evaluate(() => [...document.querySelectorAll("table.list tbody tr")].map((r) => r.dataset.go.split("/").pop()));
+    const ids = await page.evaluate(() => [...document.querySelectorAll("table.list tbody tr")].map((r) => r.dataset.pid));
     expect(ids.length).toBe(10);
     expect(ids).not.toEqual(ids.slice().sort());            // not the order of the catalogue
-    await page.locator("table.list tbody tr").first().click();
-    await page.locator('a.btn, button', { hasText: "Edit" }).first().click();
+    await page.locator("table.list tbody tr").first().click();                 // straight onto the digest
     await page.waitForSelector(".savebar");
     await page.click('.savebar [data-act="savenext"]');
     await expect(page).toHaveURL(new RegExp(`#/phage/${ids[1]}/digest/x${ids[1]}$`));
