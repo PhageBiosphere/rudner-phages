@@ -27,7 +27,7 @@
   };
 
   const GEL_OPT = { numbers: true, names: true, scale: true, height: 300, run: 1, gap: 0, wells: 0 };
-  const gelOpt = () => Object.assign({}, GEL_OPT, { ladder: S.D ? S.D.ladder : "" });   // the ladder is the one recorded for this digest
+  const gelOpt = () => Object.assign({}, GEL_OPT, { ladder: S.D ? S.D.ladder : "", groupSep: !(S.D && S.D.controlLayout === "interleaved") });   // the ladder is the one recorded for this digest
   const AN_KEYS = ["show", "enz", "q", "min", "seq", "host", "chk", "follow", "size", "fig"], okSort = (x) => x && typeof x.k === "string" && (x.dir === 1 || x.dir === -1);
   const anState = () => { const A = S.an, o = {}; for (const k of AN_KEYS) o[k] = A[k]; o.sort = A.sort; for (const f of ["f1", "f2", "f3", "f4"]) o[f] = { sort: A[f].sort, f: A[f].f, size: A[f].size }; return o; };
   function anApply(o) {
@@ -120,6 +120,14 @@
     S.phage = S.catalog.find((p) => p.phage_id === id) || null;
     S.digests = []; S.results = []; S.genome = null; S.genes = null; S.pisl = null; S.gsrc = null;
     if (!S.phage) return;
+    // The phage's year, from the date it was isolated, picks its preset enzyme list. With no date on record the latest list for its host is used.
+    S.phageYear = null;
+    sb.from("phages").select("isolation_date").eq("phage_id", id).maybeSingle().then((r) => {
+      if (r.error || !r.data || !S.phage || S.phage.phage_id !== id) return;
+      S.phageYear = (r.data.isolation_date ? Number(String(r.data.isolation_date).slice(0, 4)) : 0) || null;
+      if (S.phageYear && S.D && !S.D.lanes.length) { S.D.autoTried = false; autoPreset(); }
+      if (S.phageYear && route.name === "digest") render();
+    }, () => {});
     loadGenomeSource(id);   // optional, arrives a moment later
     sb.from("gene_browse_public").select("source,gene_key,phage_id,gene_number,start_bp,end_bp,strand,product").eq("phage_id", id).range(0, 999).then((g) => {   // optional, arrives a moment later
       if (!g.error && g.data && g.data.length && S.phage && S.phage.phage_id === id) { S.pisl = findIslands(g.data); if (route.name === "phage") render(); }
@@ -285,13 +293,15 @@
   // What would be saved, as text: comparing it with the copy taken when the digest was opened shows unsaved changes.
   const fileDay = (file) => { const d = new Date((file && file.lastModified) || Date.now()), z = (n) => String(n).padStart(2, "0"); return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}`; };   // the day a gel file was last changed: the best guess at the day the gel was run
   const todayLocal = () => { const d = new Date(), z = (n) => String(n).padStart(2, "0"); return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}`; };   // today's date where the user is
-  const snapOf = (D) => JSON.stringify([D.date, D.ladder, D.control, D.controlName, D.gelPath, D.controlPath, !!D.controlSame, D.controlLayout || "", D.virtualPath, D.gelOriginal, D.controlOriginal, !!D.checked, D.uncut || "", D.uncutWhy || "", D.uncutNote || "", !!D.redo, D.lanes.map((L) => [L.sp || L.id, L.observed || ""]), Object.keys(D.controlCalls).sort().map((k) => [k, D.controlCalls[k]])]);
+  const DEFAULT_LADDER = "100 bp ladder (PstI + NcoI)";   // the ladder a new digest starts with
+  const snapOf = (D) => JSON.stringify([D.date, D.ladder, D.control, D.controlName, D.gelPath, D.controlPath, !!D.controlSame, D.controlLayout || "", !!(D.shows && D.shows.lab_virtual), !!(D.shows && D.shows.control_virtual), D.virtualPath, D.gelOriginal, D.controlOriginal, !!D.checked, D.uncut || "", D.uncutWhy || "", D.uncutNote || "", !!D.redo, D.lanes.map((L) => [L.sp || L.id, L.observed || ""]), Object.keys(D.controlCalls).sort().map((k) => [k, D.controlCalls[k]])]);
   const isDirty = () => !!(S.D && S.D.snap && snapOf(S.D) !== S.D.snap);
   function openDigest(expId) {
     const x = expId === "new" ? null : S.digests.find((d) => d.restriction_digest_experiment_id === expId);
     const D = {
       id: x ? x.restriction_digest_experiment_id : uuid(), isNew: !x, createdBy: (x && x.created_by) || null,
-      date: (x && x.experiment_date) || "", ladder: (x && x.ladder) || "",
+      date: (x && x.experiment_date) || "", ladder: x ? x.ladder || "" : DEFAULT_LADDER,
+      imageContents: Object.assign({}, (x && x.image_contents) || {}), shows: { lab_virtual: false, control_virtual: false },   // what the gel picture also contains
       control: x ? (x.no_control ? "none" : x.positive_control_passed) : null,   // true, false, "none" (no control was run) or null (not answered)
       controlName: (x && x.control_name) || "Lambda DNA",
       whyOpen: !!(x && (x.uncut_lane_reason || x.uncut_lane_note)),   // the reviewer's "why" row is closed until a reason is on record
@@ -314,6 +324,9 @@
       const rest = [...D.saved.values()].sort((a, b) => (a.lane_number || 99) - (b.lane_number || 99));
       for (const r of rest) if (!D.lanes.some((L) => L.id === r.restriction_enzyme_id)) D.lanes.push(mk(r.restriction_enzyme_id));
     }
+    { const ic = D.gelPath && Array.isArray(D.imageContents[D.gelPath]) ? D.imageContents[D.gelPath] : null;   // as recorded for this picture, here or on the lab database page
+      if (ic) { D.shows.lab_virtual = ic.includes("lab_virtual"); D.shows.control_virtual = ic.includes("control_virtual"); if (ic.includes("control") && D.control !== "none") D.controlSame = true; } }
+    if (!D.saved.size && !D.ladder && !(x && x.ladder)) D.ladder = DEFAULT_LADDER;
     if (!D.controlPath && !D.saved.size && !Object.keys(D.controlCalls).length) D.controlSame = true;   // a digest not worked on yet: the control is taken to be on the lab gel image unless the user says otherwise
     if (!D.date && !D.saved.size) { D.date = todayLocal(); D.autoDate = D.date; }   // a digest with no results yet starts on today's date, until a gel image gives a better one; it can be changed under Gel image and date
     D.delAsk = false; D.snap = snapOf(D);
@@ -350,16 +363,27 @@
     D.lanes = next.concat(kept);
     S.msg = `Preset "${P.preset_name}" applied.${kept.length ? ` ${kept.map(laneName).join(", ")} kept at the end because ${kept.length === 1 ? "it has" : "they have"} a result.` : ""} Save to keep it with this digest.`;
   }
-  // A digest with no lanes yet, on a phage whose DNA sequence is known, starts with this preset list.
-  const AUTO_PRESET = "2026-TMM-G/C";
+  // A digest with no lanes yet starts with the preset list for the phage's host and year.
+  // A preset may name the hosts and the year it is for; one that names neither fits any phage.
+  const AUTO_PRESET = "2026-TMM-G/C";   // used when no preset says which hosts or year it is for
+  const presetHosts = (P) => (Array.isArray(P.host_genera) ? P.host_genera : []);
+  function presetFor(p) {
+    const host = (p.host_genus || "").trim().toLowerCase(), year = S.phageYear || null;
+    if (!S.presets.some((P) => presetHosts(P).length || P.preset_year)) return S.presets.find((x) => (x.preset_name || "").trim().toLowerCase() === AUTO_PRESET.toLowerCase()) || null;
+    const fit = S.presets.filter((P) => { const h = presetHosts(P).map((x) => x.toLowerCase()); return !h.length || h.includes(host); });
+    const yr = (P) => (!P.preset_year ? 500 : !year ? 400 - P.preset_year / 10000 : P.preset_year === year ? 0 : P.preset_year < year ? year - P.preset_year : 100 + P.preset_year - year);   // this year, else the latest earlier one
+    fit.sort((a, b) => (presetHosts(b).length ? 1 : 0) - (presetHosts(a).length ? 1 : 0) || yr(a) - yr(b));   // a list made for this host comes before one for any host
+    return fit[0] || null;
+  }
+  const presetTag = (P) => [P.preset_year || "", presetHosts(P).join(", ")].filter(Boolean).join(" · ");
   function autoPreset() {
     const D = S.D;
-    if (!D || D.autoTried || D.lanes.length || !(S.genome && S.genome.seq)) return;
-    D.autoTried = true;
-    const P = S.presets.find((x) => (x.preset_name || "").trim().toLowerCase() === AUTO_PRESET.toLowerCase());
+    if (!D || D.autoTried || D.lanes.length || !S.phage) return;
+    const P = presetFor(S.phage);
     if (!P) return;
+    D.autoTried = true;
     applyPreset(P.restriction_enzyme_preset_id);
-    S.msg = `This phage has a DNA sequence, so the "${P.preset_name}" list was applied. Choose another list under "Enzymes and lane order" if the gel differs.`;
+    S.msg = `The "${P.preset_name}" enzyme list was applied${presetHosts(P).length || P.preset_year ? ` (for ${[S.phage.host_genus || "", S.phageYear || ""].filter(Boolean).join(", ")})` : ""}. Use "Change enzyme list" if the gel differs.`;
     if (D.snap) D.snap = snapOf(D);   // a starting point, not an edit: leaving without touching it asks nothing
   }
   async function savePreset(name) {
@@ -549,6 +573,7 @@
         uncut_lane_note: D.lanes.some((L) => L.sp === "uncut") && D.uncut === "multiple" ? (D.uncutNote || "").trim() || null : null,
         results_checked: !!D.checked, results_checked_at: D.checked ? D.checkedAt || new Date().toISOString() : null,
         gel_image_path: D.gelPath || null, control_image_path: D.controlPath || null, virtual_image_path: D.virtualPath || null, control_on_same_gel: !!D.controlSame, control_lane_layout: D.controlSame && D.control !== "none" ? D.controlLayout || "after" : null,
+        image_contents: Object.assign({}, D.imageContents, D.gelPath ? { [D.gelPath]: ["lab"].concat(sameGel(D) ? ["control"] : [], D.shows.lab_virtual ? ["lab_virtual"] : [], D.shows.control_virtual ? ["control_virtual"] : []) } : {}),
         redo_needed: !!D.redo, redo_reasons: [], redo_note: null,   // one tick box only; the two columns are kept for a later use
         gel_original_url: D.gelOriginal.trim() || null, control_original_url: D.controlOriginal.trim() || null,
         lane_layout: D.lanes.map((L) => (L.sp === "ladder" ? "L" : L.sp === "uncut" ? "U" : L.id)),
@@ -717,7 +742,10 @@
   function presetEditor() {
     const E = S.pe, last = E.lanes.length - 1;
     const box = (tok, label) => { const on = E.lanes.includes(tok); return `<label class="pick${on ? " on" : ""}"><input type="checkbox" data-petoggle="${tok}"${on ? " checked" : ""}><span>${label}</span></label>`; };
-    return `<div class="pe"><label class="check"><b>Preset name</b> <input type="text" data-pename maxlength="60" value="${esc(E.name)}" placeholder="for example Low GC phages"></label>
+    return `<div class="pe"><label class="check"><b>Preset name</b> <input type="text" data-pename maxlength="60" value="${esc(E.name)}" placeholder="for example 2026 TMM G/C"></label>
+      <div class="row pemeta"><label class="check" title="The class year this list was used in. A new digest takes the list for its phage's year; with no list for that year, the latest earlier one.">Year <input type="number" data-peyear min="1990" max="2100" step="1" value="${E.year || ""}" placeholder="any" style="width:86px"></label>
+        <span class="sub">Hosts this list is for:</span> ${[...new Set(S.catalog.map((p) => p.host_genus).filter(Boolean).concat(E.hosts))].sort().map((h) => `<label class="pick${E.hosts.includes(h) ? " on" : ""}"><input type="checkbox" data-pehost="${esc(h)}"${E.hosts.includes(h) ? " checked" : ""}><span><i>${esc(h)}</i></span></label>`).join("")}
+        <span class="sub">${E.hosts.length ? "" : "none ticked = any host"}</span></div>
       ${E.lanes.length ? `<div class="order"><span class="sub">Lane order:</span>${E.lanes.map((t, i) => `<span class="ord${t === "L" || t === "U" ? " sp" : ""}"><button class="mini" data-pemove="${i}" data-dir="-1"${i ? "" : " disabled"} title="Move one lane to the left">◀</button><b>${esc(tokName(t))}</b><button class="mini" data-pemove="${i}" data-dir="1"${i < last ? "" : " disabled"} title="Move one lane to the right">▶</button></span>`).join("")}<button class="mini" data-pe="addladder" title="Add another ladder lane at the end">+ ladder</button></div>` : ""}
       <div class="picks">${box("L", "<b>Ladder</b>")}${box("U", "<b>Uncut</b>")}${S.enzymes.map((z) => box(z.restriction_enzyme_id, `<b>${esc(z.enzyme_name)}</b> <span class="mono">${esc(cutSite(z))}</span>`)).join("")}</div>
       <p class="tiny">Tick the lanes on the gel; a newly ticked enzyme goes to the end, and the arrows change the order.</p>
@@ -730,8 +758,8 @@
     const clash = S.presets.find((x) => x.restriction_enzyme_preset_id !== E.id && x.preset_name.trim().toLowerCase() === name.toLowerCase());
     if (clash) { S.msg = `There is already a preset called "${clash.preset_name}". Choose another name.`; render(); return; }
     const r = E.id
-      ? await sb.from("restriction_enzyme_presets").update({ preset_name: name, lane_layout: E.lanes }).eq("restriction_enzyme_preset_id", E.id)
-      : await sb.from("restriction_enzyme_presets").insert({ preset_name: name, lane_layout: E.lanes });
+      ? await sb.from("restriction_enzyme_presets").update({ preset_name: name, lane_layout: E.lanes, preset_year: E.year || null, host_genera: E.hosts }).eq("restriction_enzyme_preset_id", E.id)
+      : await sb.from("restriction_enzyme_presets").insert({ preset_name: name, lane_layout: E.lanes, preset_year: E.year || null, host_genera: E.hosts });
     if (r.error) S.msg = `Preset not saved: ${r.error.message || r.error}`;
     else { await loadPresets(); S.pe = null; S.msg = `Preset "${name}" saved.`; }
     render();
@@ -764,7 +792,7 @@
     const prow = (P) => {
       const id = P.restriction_enzyme_preset_id;
       if (E && E.id === id) return `<tr><td colspan="3">${presetEditor()}</td></tr>`;
-      return `<tr><td><b>${esc(P.preset_name)}</b></td><td>${esc(presetLabel(P))}</td><td class="acts"><button class="mini" data-pe="edit" data-id="${id}">Edit</button>${owner ? (S.presetDel === id ? ` <span class="sub">Delete?</span> <button class="mini" data-presetdel="${id}" data-yes="1">Yes</button> <button class="mini" data-presetdel="">No</button>` : ` <button class="mini" data-presetdel="${id}">Delete</button>`) : ""}</td></tr>`;
+      return `<tr><td><b>${esc(P.preset_name)}</b><div class="sub">${P.preset_year ? esc(String(P.preset_year)) : "any year"} · ${presetHosts(P).length ? presetHosts(P).map((h) => `<i>${esc(h)}</i>`).join(", ") : "any host"}</div></td><td>${esc(presetLabel(P))}</td><td class="acts"><button class="mini" data-pe="edit" data-id="${id}">Edit</button>${owner ? (S.presetDel === id ? ` <span class="sub">Delete?</span> <button class="mini" data-presetdel="${id}" data-yes="1">Yes</button> <button class="mini" data-presetdel="">No</button>` : ` <button class="mini" data-presetdel="${id}">Delete</button>`) : ""}</td></tr>`;
     };
     return `<p><a href="#/">← All phages</a></p>
       <div class="card"><h2>Preset lists <span class="sub">lanes in gel order, chosen with one click on a digest</span></h2>
@@ -1336,9 +1364,11 @@
     const pd = { lanes, controlSame: !!x.control_on_same_gel, control: x.no_control ? "none" : x.positive_control_passed, controlLayout: x.control_lane_layout || "after" };
     const cseq = S.control && S.control.seq;
     const one = (L) => (L.sp === "ladder" ? { label: "Ladder", kind: "ladder" } : L.sp === "uncut" ? { label: "Uncut", kind: "bands", fragments: [g.seq.length] } : { label: enzyme(L.id).enzyme_name, kind: "bands", fragments: DG.digest(g.seq, enzyme(L.id).recognition_sequence, !!g.circular).fragments });
-    const out = (cseq ? gelOrder(pd) : lanes.map((L, i) => ({ i }))).map((o) => (o.c === undefined ? one(lanes[o.i]) : { label: `${ctlTag()} ${enzyme(lanes[o.c].id).enzyme_name}`, kind: "bands", fragments: DG.digest(cseq, enzyme(lanes[o.c].id).recognition_sequence, false).fragments }));
-    if (!lanes.some((L) => L.sp === "ladder")) out.unshift({ label: "Ladder", kind: "ladder" });
-    return DG.gelSvg(out, Object.assign({}, GEL_OPT, { ladder: x.ladder || "" }));
+    const both = COMBINE && !!cseq && sameGel(pd) && lanes.some((L) => !L.sp), side = pd.controlLayout !== "interleaved";
+    const out = (cseq ? gelOrder(pd) : lanes.map((L, i) => ({ i }))).map((o) => (o.c === undefined ? Object.assign(one(lanes[o.i]), both ? { grp: "phage" } : {}) : { label: side ? enzyme(lanes[o.c].id).enzyme_name : `${ctlTag()} ${enzyme(lanes[o.c].id).enzyme_name}`, kind: "bands", fragments: DG.digest(cseq, enzyme(lanes[o.c].id).recognition_sequence, false).fragments, grp: "ctl" }));
+    if (!lanes.some((L) => L.sp === "ladder")) out.unshift(Object.assign({ label: "Ladder", kind: "ladder" }, both ? { grp: "phage" } : {}));
+    if (both) { let prev = ""; for (const l of out) { if (l.grp !== prev) l.grpLabel = l.grp === "ctl" ? `Control: ${(S.control && S.control.name) || "control DNA"}` : `Phage: ${S.phage.phage_name}`; prev = l.grp; } }
+    return DG.gelSvg(out, Object.assign({}, GEL_OPT, { ladder: x.ladder || "", groupSep: side }));
   }
   // The saved calls of a digest, one cell per enzyme in lane order; a call that differs from the virtual digest is outlined.
   function resultStrip(x) {
@@ -1392,7 +1422,7 @@
       S.busy = `Uploading (${Math.round(r.blob.size / 1024)} KB)…`; render();
       const up = await sb.storage.from(CFG.IMAGE_BUCKET).upload(path, r.blob, { contentType: "image/jpeg", upsert: false });
       if (up.error) throw up.error;
-      const ins = await sb.from("restriction_digest_experiments").insert({ restriction_digest_experiment_id: id, phage_id: S.phage.phage_id, gel_image_path: path, experiment_date: fileDay(file), control_on_same_gel: true, lane_layout: [] });
+      const ins = await sb.from("restriction_digest_experiments").insert({ restriction_digest_experiment_id: id, phage_id: S.phage.phage_id, gel_image_path: path, experiment_date: fileDay(file), control_on_same_gel: true, ladder: DEFAULT_LADDER, lane_layout: [] });
       if (ins.error) throw ins.error;
       await loadBase(); await loadPhage(S.phage.phage_id);
       S.msg = `Digest image added.${pdfNote(r)} Use Add digest result on its card to record the enzymes and results.`;
@@ -1454,9 +1484,10 @@
   // gelOrder lists every lane of that gel in order: {i} is lane i of the digest, {c} a control lane for digest lane c.
   const CTL_LAYOUT = [["after", "After the phage lanes"], ["before", "Before the phage lanes"], ["interleaved", "Beside each phage lane"]];
   const sameGel = (D) => !!D.controlSame && D.control !== "none";
+  const COMBINE = false;   // one virtual gel holding both the phage's and the control's lanes; off: they are drawn side by side
   function gelOrder(D) {
     const own = D.lanes.map((L, i) => ({ i })), ctl = D.lanes.map((L, i) => ({ c: i })).filter((x) => !D.lanes[x.c].sp);
-    if (!sameGel(D) || !ctl.length) return own;
+    if (!COMBINE || !sameGel(D) || !ctl.length) return own;
     if (D.controlLayout === "interleaved") return own.flatMap((x) => (D.lanes[x.i].sp ? [x] : [x, { c: x.i }]));
     if (D.controlLayout === "before") { let n = 0; while (n < own.length && D.lanes[own[n].i].sp === "ladder") n += 1; return own.slice(0, n).concat(ctl, own.slice(n)); }   // a leading ladder stays first
     return own.concat(ctl);
@@ -1466,18 +1497,21 @@
   function gelLanes(kind) {
     const D = S.D, k = K(kind);
     const one = (L) => (L.sp === "ladder" ? { label: "Ladder", kind: "ladder" } : L.sp === "uncut" ? { label: "Uncut", kind: "bands", fragments: [k.seq.length] } : { label: laneName(L), kind: "bands", fragments: k.cuts(L.id).fragments });
-    const kc = kind === "digest" && sameGel(D) && S.control && S.control.seq ? K("control") : null;   // the control's lanes are drawn on the phage's virtual gel
-    const lanes = kc ? gelOrder(D).map((x) => (x.c === undefined ? one(D.lanes[x.i]) : { label: `${ctlTag()} ${laneName(D.lanes[x.c])}`, kind: "bands", fragments: kc.cuts(D.lanes[x.c].id).fragments })) : D.lanes.map(one);
-    if (!D.lanes.some((L) => L.sp === "ladder")) lanes.unshift({ label: "Ladder", kind: "ladder" });
+    const kc = COMBINE && kind === "digest" && sameGel(D) && S.control && S.control.seq ? K("control") : null;   // the control's lanes are drawn on the phage's virtual gel
+    const side = D.controlLayout !== "interleaved";   // the control lanes stand together, so they get a heading and plain enzyme names
+    const lanes = kc ? gelOrder(D).map((x) => (x.c === undefined ? Object.assign(one(D.lanes[x.i]), { grp: "phage" }) : { label: side ? laneName(D.lanes[x.c]) : `${ctlTag()} ${laneName(D.lanes[x.c])}`, kind: "bands", fragments: kc.cuts(D.lanes[x.c].id).fragments, grp: "ctl" })) : D.lanes.map(one);
+    if (!D.lanes.some((L) => L.sp === "ladder")) lanes.unshift(Object.assign({ label: "Ladder", kind: "ladder" }, kc ? { grp: "phage" } : {}));
+    if (kc) { let prev = ""; for (const l of lanes) { if (l.grp !== prev) l.grpLabel = l.grp === "ctl" ? `Control: ${kc.dnaName}` : `Phage: ${k.dnaName}`; prev = l.grp; } }
     return lanes;
   }
-  const combined = () => !!(S.D && sameGel(S.D) && S.control && S.control.seq && S.genome && S.genome.seq && S.D.lanes.some((L) => !L.sp));
-  function virtualGel(kind) {
+  const combined = () => !!(COMBINE && S.D && sameGel(S.D) && S.control && S.control.seq && S.genome && S.genome.seq && S.D.lanes.some((L) => !L.sp));
+  function virtualGel(kind, extra) {
     const D = S.D, k = K(kind || "digest");
     if (!k.seq) return "";
     if (!D.lanes.length) return '<p class="sub">The predicted bands appear here once a lane is added.</p>';
-    return `<div class="gelscroll" style="padding-top:${GEL_OPT.wells}px">${DG.gelSvg(gelLanes(kind || "digest"), gelOpt())}</div>${D.lanes.some((L) => L.sp === "ladder") ? "" : '<p class="tiny">A 1 kb ladder is drawn first for scale; it is not one of your lanes.</p>'}`;
+    return `<div class="gelscroll" style="padding-top:${GEL_OPT.wells}px">${DG.gelSvg(gelLanes(kind || "digest"), Object.assign(gelOpt(), extra || {}))}</div>${extra || D.lanes.some((L) => L.sp === "ladder") ? "" : '<p class="tiny">A 1 kb ladder is drawn first for scale; it is not one of your lanes.</p>'}`;
   }
+  const ROW_GEL = { laneW: 34 };   // narrower lanes, so the gel images and both virtual digests fit on one row
   function genomeBox() {
     const g = S.genome;
     // A genome belongs in the lab database (added through the sequencing tracker). The upload here is a stopgap for a
@@ -1519,7 +1553,7 @@
       const id = P.restriction_enzyme_preset_id, used = tok(P).join("|") === now, n = enzOf(P).length;
       // only the enzymes are listed: the ladder and uncut lanes a preset carries are taken as read
       const lanes = enzOf(P).map((t) => (`<span class="pl${S.presets.length > 1 && !inAll(t) ? " diff" : ""}"${S.presets.length > 1 && !inAll(t) ? ' title="Not in every preset list"' : ""}>${esc(enzyme(t).enzyme_name || "(enzyme no longer listed)")}</span>`)).join("");
-      return `<div class="pcard${used ? " used" : ""}"><div class="phd"><b>${esc(P.preset_name)}</b><span class="sub">${n} enzyme${n === 1 ? "" : "s"}</span>${used ? '<span class="chip ok">in use</span>' : ""}
+      return `<div class="pcard${used ? " used" : ""}"><div class="phd"><b>${esc(P.preset_name)}</b>${presetTag(P) ? `<span class="ptag">${esc(presetTag(P))}</span>` : ""}<span class="sub">${n} enzyme${n === 1 ? "" : "s"}</span>${used ? '<span class="chip ok">in use</span>' : ""}
         <span class="pacts"><button class="${used ? "mini" : "mini primary"}" data-preset="${id}" title="Sets the lanes below to this list, in this order. An enzyme that already has a result is kept.">${used ? "Use again" : "Use this list"}</button>${owner ? (S.presetDel === id ? `<span class="sub">Delete?</span><button class="mini" data-presetdel="${id}" data-yes="1">Yes</button><button class="mini" data-presetdel="">No</button>` : `<button class="mini" data-presetdel="${id}" title="Delete this preset (owners only)">✕</button>`) : ""}</span></div>
         <div class="planes">${lanes}</div></div>`;
     };
@@ -1570,7 +1604,7 @@
     const frac = (Math.log10(maxBp) - Math.log10(S.alignBp)) / (Math.log10(maxBp) - 2);
     if (!(frac > 0)) return "Choose a smaller ladder band.";
     const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
-    const topLab = 6 + (GEL_OPT.numbers !== false ? 12 : 0) + (GEL_OPT.names !== false ? 12 : 0);   // the lane labels above the gel, as in gelSvg
+    const topLab = 6 + (kind === "digest" && combined() ? 15 : 0) + (GEL_OPT.numbers !== false ? 12 : 0) + (GEL_OPT.names !== false ? 12 : 0);   // the headings and lane labels above the gel, as in gelSvg
     let H = clamp(Math.max(GEL_OPT.height, Math.ceil((dy + 40) / 10) * 10), 180, 800);
     let run = (dy - 8) / (frac * (H - 20));
     if (run < 0.4 || run > 2.5) { run = clamp(run, 0.4, 2.5); H = clamp(Math.round((20 + (dy - 8) / (frac * run)) / 10) * 10, 180, 800); }
@@ -1600,7 +1634,7 @@
   function gelPair(kind, above) {
     const D = S.D, k = K(kind);
     const from = k.img && !k.ownImg ? ` <span class="sub">from ${srcName(k.img)}</span>` : "";
-    const empty = k.ctl ? "No control digest image yet. Use <b>Add a control digest image</b> above (JPEG, PNG or PDF)." : "No lab digest image yet. Use <b>Add a lab digest image</b> above (JPEG, PNG or PDF).";
+    const empty = k.ctl ? "No control digest image yet. Use <b>Add a control digest image</b> above (JPEG, PNG or PDF)." : "No digest image yet. Use <b>Add a digest image</b> above (JPEG, PNG or PDF).";
     const noSeq = k.ctl ? (S.control && S.control.error) || "Loading the control sequence…" : S.genome && S.genome.loading ? "Reading the genome…" : "No genome sequence yet, so no virtual digest. Results can still be recorded now and compared later.";
     return `<div class="row tools">
         <span class="gelopt"><label class="check">Ladder <select data-f="ladder" data-redraw><option value="">generic 1 kb</option>${CFG.LADDERS.concat(D.ladder && !CFG.LADDERS.includes(D.ladder) ? [D.ladder] : []).map((l) => `<option${l === D.ladder ? " selected" : ""}>${esc(l)}</option>`).join("")}</select></label></span>
@@ -1612,11 +1646,53 @@
       ${above || ""}
       <div class="two gels${S.align ? " aligning" : ""}" id="gels">
         ${S.guide.on ? `<div class="guide" id="guide" style="top:${S.guide.y}px" title="Drag up or down to compare band positions"><span>drag</span></div>` : ""}
-        <div><b>${k.title}</b>${from}${k.ctl ? "" : ` <label class="check gdate" title="The day the gel was run. A new digest takes the date of its gel file; change it here if that is wrong.">Date <input type="date" data-f="date" value="${esc(D.date)}"></label>`} <label class="btn mini" title="JPEG, PNG, TIFF or PDF. A TIFF, or a PDF's first page, is turned into an image.">${k.ctl && S.D.controlSame ? "Add a separate control image" : k.ownImg ? "Replace image" : k.ctl ? "Add a control digest image" : "Add a lab digest image"}<input type="file" accept="image/jpeg,image/png,image/webp,image/tiff,application/pdf,.pdf,.tif,.tiff" data-upload="${k.ctl ? "control" : "gel"}" hidden></label>${k.img ? ` <span class="zoomctl"><button class="mini" data-zoom="-1"${S.zoom.k > 1 ? "" : " disabled"} title="Zoom out">−</button><span class="sub">${Math.round(S.zoom.k * 100)}%</span><button class="mini" data-zoom="1"${S.zoom.k < 5 ? "" : " disabled"} title="Zoom in; then drag the image to move it">+</button><button class="mini" data-zoom="0"${S.zoom.k > 1 ? "" : " disabled"}>reset</button></span>
+        <div><b>${k.ctl ? k.title : "Gel image"}</b>${from}${k.ctl ? ` <label class="btn mini" title="JPEG, PNG, TIFF or PDF. A TIFF, or a PDF's first page, is turned into an image.">${S.D.controlSame ? "Add a separate control image" : k.ownImg ? "Replace image" : "Add a control digest image"}<input type="file" accept="image/jpeg,image/png,image/webp,image/tiff,application/pdf,.pdf,.tif,.tiff" data-upload="control" hidden></label>` : ""}${k.img ? ` <span class="zoomctl"><button class="mini" data-zoom="-1"${S.zoom.k > 1 ? "" : " disabled"} title="Zoom out">−</button><span class="sub">${Math.round(S.zoom.k * 100)}%</span><button class="mini" data-zoom="1"${S.zoom.k < 5 ? "" : " disabled"} title="Zoom in; then drag the image to move it">+</button><button class="mini" data-zoom="0"${S.zoom.k > 1 ? "" : " disabled"}>reset</button></span>
           <div class="zoomwrap${S.zoom.k > 1 ? " zoomed" : ""}">${picture(k.img, k.title, "big", ` draggable="false" style="transform:translate(${S.zoom.x}px,${S.zoom.y}px) scale(${S.zoom.k})"`)}</div>` : `<div class="empty">${empty}</div>`}
           ${k.img ? `<p class="tiny"><a href="${esc(k.img)}" target="_blank" rel="noopener">${needsConvert(k.img) ? `Open the original ${kindOf(k.img)}` : "Open the image"}</a>${!k.ctl && D.gelOriginal ? ` · <a href="${esc(D.gelOriginal)}" target="_blank" rel="noopener">full-size original</a> (lab members only)` : ""}${k.ctl && D.controlOriginal ? ` · <a href="${esc(D.controlOriginal)}" target="_blank" rel="noopener">full-size original</a> (lab members only)` : ""}</p>` : ""}</div>
-        <div><b>Virtual digest</b> <span class="sub">${!k.ctl && combined() ? `${esc(k.dnaName)} lanes and the control lanes (${ctlTag()} = ${esc(K("control").dnaName)}), in the order on the gel` : `${esc(k.dnaName)}, from the DNA sequence, same lane order`}</span>${voptBlock()}<div id="vgel">${k.seq ? virtualGel(kind) : `<div class="empty">${esc(noSeq)}</div>`}</div></div>
+        <div><b>Virtual digest</b> <span class="sub">${!k.ctl && combined() ? (S.D.controlLayout === "interleaved" ? `each ${esc(k.dnaName)} lane with its control lane (${ctlTag()} = ${esc(K("control").dnaName)}) beside it` : `two groups of lanes, as on the gel: ${esc(k.dnaName)}, and the control (${esc(K("control").dnaName)}) in blue`) : `${esc(k.dnaName)}, from the DNA sequence, same lane order`}</span>${voptBlock()}<div id="vgel">${k.seq ? virtualGel(kind) : `<div class="empty">${esc(noSeq)}</div>`}</div></div>
       </div>`;
+  }
+  // Step 1 of the digest page: the picture, its date, what it shows, the control, and where the full-size original is.
+  function imageBlock() {
+    const D = S.D, k = K("digest"), none = noCtl(D), enz = D.lanes.filter((L) => !L.sp);
+    const tick = (key, label, on, tip) => `<label class="pick${on ? " on" : ""}" title="${tip}"><input type="checkbox" data-shows="${key}"${on ? " checked" : ""}><span>${label}</span></label>`;
+    const opt = (name, val, on, label, tip) => `<label class="ropt${on ? " on" : ""}" title="${tip}"><input type="radio" name="${name}" ${name === "ctlwhere" ? `data-ctlwhere="${val}"` : `data-ctlok="${val}"`}${on ? " checked" : ""}><span>${label}</span></label>`;
+    return `<div class="imgblock">
+      <div class="row"><label class="btn primaryish" title="JPEG, PNG, TIFF or PDF. A TIFF, or a PDF's first page, is turned into an image. A smaller copy is stored.">${k.ownImg ? "Replace the digest image" : "Add a digest image"}<input type="file" accept="image/jpeg,image/png,image/webp,image/tiff,application/pdf,.pdf,.tif,.tiff" data-upload="gel" hidden></label>
+        <span class="sub">${k.ownImg ? "image added" : k.img ? `showing the image from ${srcName(k.img)}` : "no image yet"}</span>
+        <label class="check gdate" title="The day the gel was run. A new digest takes the date of its gel file; change it here if that is wrong.">Date <input type="date" data-f="date" value="${esc(D.date)}"></label>
+        <span class="shows"><span class="sub">The image also shows:</span>
+          ${tick("lab_virtual", "virtual lab digest", D.shows.lab_virtual, "A virtual digest of the phage is part of the picture")}
+          ${tick("control_virtual", "virtual control digest", D.shows.control_virtual, "A virtual digest of the control DNA is part of the picture")}</span></div>
+      <div class="row ctlrow"><b>Control digest</b>
+        <span class="rgroup">${opt("ctlwhere", "1", !none && D.controlSame, "on this image", "The control lanes are on the same picture as the phage digest")}${opt("ctlwhere", "0", !none && !D.controlSame, "separate image", "The control was run or photographed separately")}${opt("ctlwhere", "none", none, "no control", "No control digest was run with this gel")}</span>
+        ${!none && !D.controlSame ? `<label class="btn mini" title="JPEG, PNG, TIFF or PDF">${D.controlPath ? "Replace the control image" : "Add the control image"}<input type="file" accept="image/jpeg,image/png,image/webp,image/tiff,application/pdf,.pdf,.tif,.tiff" data-upload="control" hidden></label>` : ""}
+        ${none ? '<span class="sub">A lane that does not cut cannot be confirmed as blocked.</span>' : `<span class="ctlq"><span class="sub">Did it digest as expected?</span> <span class="rgroup">${opt("ctlok", "true", D.control === true, "yes", "Every enzyme cut the control DNA")}${opt("ctlok", "false", D.control === false, "no", "At least one enzyme did not cut the control DNA")}</span></span>
+        <button class="mini" data-tab="control" title="Opens the control gel and its virtual digest: a result for each enzyme, and the control DNA">control details ▸</button>`}</div>
+      ${D.control === false && enz.length ? `<div class="row ctlfail"><b>Which enzymes did not digest in the control?</b> <span class="ctlfailset">${enz.map((L) => `<button class="why ${D.controlCalls[L.id] === "No digestion" ? "on" : ""}" data-ctlfail="${L.id}" title="Click if ${esc(laneName(L))} did not cut the control DNA. Click again to clear.">${esc(laneName(L))}</button>`).join("")}</span></div>` : ""}
+      <label class="origlink"><span class="sub">Link to the full-size image (OneDrive / SharePoint), optional</span><input type="url" data-f="gelOriginal" value="${esc(D.gelOriginal)}" placeholder="https://…"></label>
+    </div>`;
+  }
+  // The gel pictures and the virtual digests on one row: gel image, control image (when it is a separate one), virtual lab digest, virtual control digest.
+  function labGels() {
+    const D = S.D, k = K("digest"), none = noCtl(D), sep = !none && !D.controlSame, cimg = sep ? publicUrl(D.controlPath) : "";
+    const noSeq = S.genome && S.genome.loading ? "Reading the genome…" : "No genome sequence yet, so no virtual digest.";
+    return `${S.align ? `<div class="note alignbar"><b>Align, step ${S.align.step} of 2.</b> ${S.align.step === 1 ? "Click the <b>wells</b> on the gel photo: the top of the lanes, where the DNA was loaded." : `Now click the ladder's <select data-alignbp>${alignBands("digest").map((bp) => `<option value="${bp}"${bp === S.alignBp ? " selected" : ""}>${bp >= 1000 ? bp / 1000 + " kb" : bp + " bp"}</option>`).join("")}</select> band on the gel photo.`} <button class="mini" data-act="alignoff">Cancel</button></div>` : ""}
+      <div class="gels fourup${S.align ? " aligning" : ""}" id="gels">
+        ${S.guide.on ? `<div class="guide" id="guide" style="top:${S.guide.y}px" title="Drag up or down to compare band positions"><span>drag</span></div>` : ""}
+        <div class="gp photo"><div class="gph"><b>Gel image</b>${k.img && !k.ownImg ? ` <span class="sub">from ${srcName(k.img)}</span>` : ""}${k.img ? ` <span class="zoomctl"><button class="mini" data-zoom="-1"${S.zoom.k > 1 ? "" : " disabled"} title="Zoom out">−</button><span class="sub">${Math.round(S.zoom.k * 100)}%</span><button class="mini" data-zoom="1"${S.zoom.k < 5 ? "" : " disabled"} title="Zoom in; then drag the image to move it">+</button><button class="mini" data-zoom="0"${S.zoom.k > 1 ? "" : " disabled"}>reset</button></span>` : ""} <span class="gelopt gladder"><label class="check">Ladder <select data-f="ladder" data-redraw><option value="">generic 1 kb</option>${CFG.LADDERS.concat(D.ladder && !CFG.LADDERS.includes(D.ladder) ? [D.ladder] : []).map((n) => `<option${n === D.ladder ? " selected" : ""}>${esc(n)}</option>`).join("")}</select></label></span></div>
+          ${k.img ? `<div class="zoomwrap${S.zoom.k > 1 ? " zoomed" : ""}">${picture(k.img, "Gel image", "big", ` draggable="false" style="transform:translate(${S.zoom.x}px,${S.zoom.y}px) scale(${S.zoom.k})"`)}</div>
+          <p class="tiny"><a href="${esc(k.img)}" target="_blank" rel="noopener">${needsConvert(k.img) ? `Open the original ${kindOf(k.img)}` : "Open the image"}</a>${D.gelOriginal ? ` · <a href="${esc(D.gelOriginal)}" target="_blank" rel="noopener">full-size original</a>` : ""}</p>` : '<div class="empty">No digest image yet. Use <b>Add a digest image</b> in step 1.</div>'}</div>
+        ${sep ? `<div class="gp photo ctlphoto"><div class="gph"><b>Control image</b></div>${cimg ? `<div class="zoomwrap">${picture(cimg, "Control image", "big", ' draggable="false"')}</div><p class="tiny"><a href="${esc(cimg)}" target="_blank" rel="noopener">Open the image</a></p>` : '<div class="empty">No control image yet. Use <b>Add the control image</b> in step 1.</div>'}</div>` : ""}
+        <div class="gp virt"><div class="gph"><b>Virtual lab digest</b> <span class="sub">${esc(k.dnaName)}</span></div><div id="vgel">${k.seq ? virtualGel("digest", ROW_GEL) : `<div class="empty">${esc(noSeq)}</div>`}</div></div>
+        ${none ? "" : `<div class="gp virt ctlvirt"><div class="gph"><b>Virtual control digest</b> <span class="sub">${esc(K("control").dnaName)}</span></div><div id="vgelc">${S.control && S.control.seq ? virtualGel("control", Object.assign({ scale: false }, ROW_GEL)) : `<div class="empty">${esc((S.control && S.control.error) || "Loading the control sequence…")}</div>`}</div></div>`}
+      </div>
+      <div class="row tools">
+        <label class="check"><input type="checkbox" data-guide${S.guide.on ? " checked" : ""}>guide line</label>
+        <button class="mini" data-act="align"${k.img && k.seq && D.lanes.length ? "" : " disabled"} title="Lines the virtual digests up with the gel photo: you click the wells and one ladder band on the photo, and the virtual gels are moved and stretched to match">Align to the gel photo</button>
+        <span class="dl">Download: <button class="mini" data-dl="lab"${k.img ? "" : " disabled"}>gel image</button><button class="mini" data-dl="virtual"${k.seq && D.lanes.length ? "" : " disabled"}>virtual digest</button><button class="mini" data-dl="both"${k.img && k.seq && D.lanes.length ? "" : " disabled"}>both together</button></span>
+      </div>
+      ${voptBlock()}`;
   }
   function gelDetails() {
     const D = S.D;
@@ -1637,30 +1713,38 @@
     const anyBlocked = D.lanes.some(isBlocked);
     const hasControl = !!D.controlPath || Object.keys(D.controlCalls).length > 0;
     const tab = (t, label, mark) => `<button class="tab ${S.tab === t ? "on" : ""}" data-tab="${t}">${label}${mark ? ` <span class="sub">${mark}</span>` : ""}</button>`;
-    return `<p><a href="#/phage/${p.phage_id}">← ${esc(p.phage_name)}</a></p>
-      <div class="card"><h2>${D.isNew ? "New digest" : "Digest"} · ${esc(p.phage_name)} <span class="sub">${esc(D.date || "")}</span> <span class="sub prog" title="Digests whose results have been checked against the gel, out of all digests in the database">${(() => { const a = [...S.digestIndex.values()].flat(); return a.length ? `· ${a.filter((x) => x.results_checked).length} of ${a.length} digests checked` : ""; })()}</span></h2>
+    const pdb = phagesdbUrl(p);
+    const stepper = `<span class="stepper"><button data-act="saveprev"${S.busy ? " disabled" : ""} title="Saves any changes, then opens the previous phage in the Phages tab's list. Keyboard: Ctrl + ←">◀ Previous</button><span class="pos" title="This phage's place in the Phages tab's list">${phagePos()}</span><button data-act="savenext"${S.busy ? " disabled" : ""} title="Saves any changes, then opens the next phage in the Phages tab's list. Keyboard: Ctrl + →">Next ▶</button></span>`;
+    if (ctl) return `<p><a href="#/phage/${p.phage_id}">← ${esc(p.phage_name)}</a></p>
+      <div class="card"><h2>${D.isNew ? "New digest" : "Digest"} · ${pdb ? `<a href="${esc(pdb)}" target="_blank" rel="noopener" title="Open ${esc(p.phage_name)} on PhagesDB">${esc(p.phage_name)}</a>` : esc(p.phage_name)} <span class="sub">ID ${esc(labId(p))}${p.host_genus ? ` · <i>${esc(p.host_genus)}</i>` : ""}${S.phageYear ? ` · ${S.phageYear}` : ""}</span> <span class="sub prog" title="Digests whose results have been checked against the gel, out of all digests in the database">${(() => { const a = [...S.digestIndex.values()].flat(); return a.length ? `· ${a.filter((x) => x.results_checked).length} of ${a.length} digests checked` : ""; })()}</span></h2>
       ${genomeBox()}
       <details class="sec" data-sec="enz"${openEnz ? " open" : ""}><summary><b>Enzymes and lane order:</b> ${D.lanes.length ? `${esc(D.lanes.map(laneName).join(", "))} <span class="sub">(change)</span>` : '<span class="sub">tick the lanes on the gel and put them in order</span>'}</summary>${enzymePicker()}</details>
-      ${ctl ? '<div class="row ctlhead"><button data-tab="digest">← Back to the digest</button><b>Control digest</b></div>' : ""}
-      ${ctl ? `<p class="sub">The control uses the same enzymes and lane order as the digest. It shows whether the enzymes and conditions worked, using a DNA known to cut (${esc(k.dnaName)}).</p>` : ""}
+      <div class="row ctlhead"><button data-tab="digest">← Back to the digest</button><b>Control digest</b></div>
+      <p class="sub">The control uses the same enzymes and lane order as the digest. It shows whether the enzymes and conditions worked, using a DNA known to cut (${esc(k.dnaName)}).</p>
       ${gelPair(S.tab, `<h4>${ctl ? "Control result for each enzyme" : "Result for each enzyme"}${ctl && enz.length ? ' <button class="mini" data-act="ctlall" title="The expected result: every enzyme cuts the control DNA">Set all to ✓ digests</button> <button class="mini" data-act="ctlclear">Clear all</button>' : ""}</h4>
       ${laneStrip(S.tab)}
       ${!ctl && anyBlocked && D.control !== true ? `<div class="note bad">A lane is <b>blocked</b> (${S.genome && S.genome.seq ? "the genome has sites but the gel shows no cut" : "the gel shows no cut; with no genome sequence it is presumed blocked"}). ${D.control === "none" ? "No control was run, so the blocked result stays provisional: there is no proof the enzyme was working." : "Blocked results are only counted when the control digested as expected: answer that in the Control section."}</div>` : ""}`)}
-      ${ctl
-        ? `<details class="sec" data-sec="ctl"${openCtl ? " open" : ""}><summary><b>Control image and control DNA</b> <span class="sub">${[controlWhere(D), esc(k.dnaName)].join(" · ")}</span></summary>${controlDetails()}</details>`
-        : `<div class="redo${D.redo ? " on" : ""}"><label class="check"><input type="checkbox" data-redo${D.redo ? " checked" : ""}><b>Redo digest</b></label>
-            <span class="info" tabindex="0" aria-label="When to tick Redo digest">i<span class="tip"><b>Tick when the gel cannot give reliable results and should be run again:</b><br>${REDO_WHY.filter((w) => w[0] !== "other").map((w) => w[1]).join(" · ")}<br><span class="sub">Results already entered are kept.</span></span></span>
-            ${D.redo ? '<span class="t-bad">Flagged to be redone.</span>' : ""}</div>
-          <details class="sec" data-sec="ctl"${(S.open.ctl == null ? true : S.open.ctl) ? " open" : ""}><summary><b>Control</b> <span class="sub">${[controlWhere(D), enz.length && hasControl ? `${enz.length - cunset} of ${enz.length} control results` : "optional"].join(" · ")}</span></summary>
-            <p class="sub">A control digest uses a DNA known to cut, on the same enzymes and lane order. It shows whether the enzymes worked.</p>
-            ${controlChoice(D)}
-            ${noCtl(D) || combined() ? "" : `<div class="ctlvirt"><b>Virtual digest of the control</b> <span class="sub">${esc(K("control").dnaName)}, same lane order: what each lane should look like if the enzyme worked</span>
-              ${S.control && S.control.seq ? virtualGel("control") : `<div class="empty">${esc((S.control && S.control.error) || "Loading the control sequence…")}</div>`}</div>`}
-            <div class="row"${noCtl(D) ? " hidden" : ""}><button data-tab="control" title="Opens the control gel beside its virtual digest, to record a result for each enzyme and to choose the control DNA">Record the control result for each enzyme ▸</button></div></details>
-          <details class="sec" data-sec="more"${S.open.more ? " open" : ""}><summary><b>More options</b> <span class="sub">${[`full-size original: ${D.gelOriginal ? "link added" : "none"}`].concat(D.uncut === "multiple" ? [`reviewer: ${D.uncutWhy ? "reason recorded" : "no reason yet"}`] : []).join(" · ")}</span></summary>
-            <details class="sec" data-sec="gel"${openGel ? " open" : ""}><summary><b>Link to the full-size original</b> <span class="sub">${D.gelOriginal ? "link added" : "optional"}</span></summary>${gelDetails()}</details>
-            ${D.uncut === "multiple" && D.lanes.some((L) => L.sp === "uncut") ? `<div class="unwhy"><div class="whyrow"><b>Reviewer: why does the uncut lane show 2+ bands?</b> ${UNCUT_WHY.map((w) => `<button class="why ${D.uncutWhy === w[0] ? "on" : ""}" data-uwhy="${w[0]}" title="${w[2]}">${w[1]}</button>`).join("")}
-              <input type="text" class="whynote" data-f="uncutNote" maxlength="300" value="${esc(D.uncutNote || "")}" placeholder="${D.uncutWhy === "other" ? "Describe the reason" : "Note (optional), e.g. sizes of the bands"}"></div></div>` : ""}</details>`}
+      <details class="sec" data-sec="ctl"${openCtl ? " open" : ""}><summary><b>Control image and control DNA</b> <span class="sub">${[controlWhere(D), esc(k.dnaName)].join(" · ")}</span></summary>${controlDetails()}</details>
+      <div class="savebar">
+        <button class="primary" data-act="save"${S.busy ? " disabled" : ""}>Save</button>
+        <span class="stepper"><button data-act="saveprev"${S.busy ? " disabled" : ""} title="Saves any changes, then opens the previous phage in the Phages tab's list (its order and filters). Keyboard: Ctrl + ←">◀ Previous</button><span class="pos" title="This phage's place in the Phages tab's list">${phagePos()}</span><button data-act="savenext"${S.busy ? " disabled" : ""} title="Saves any changes, then opens the next phage in the Phages tab's list (its order and filters). Keyboard: Ctrl + →">Next ▶</button></span>
+        <button data-act="cancel"${S.busy ? " disabled" : ""} title="Leaves this digest without saving; anything changed since the last save is dropped">Cancel</button>
+        ${!D.isNew && (S.role === "owner" || S.role === "editor" || (S.role === "student" && S.user && D.createdBy === S.user.id)) ? (D.delAsk ? `<span class="t-bad">Delete this digest and all its results?</span><button data-act="delyes"${S.busy ? " disabled" : ""}>Yes, delete</button><button data-act="delno">No</button>` : '<button data-act="del" title="Removes this digest, its results and its uploaded images. This cannot be undone.">Delete digest</button>') : ""}
+        <span class="msg">${esc(S.busy || S.msg || (enz.length ? `${D.lanes.length} lane${D.lanes.length === 1 ? "" : "s"} · ${enz.length} enzyme${enz.length === 1 ? "" : "s"}${unset ? ` · ${unset} without a result` : ""}${!D.gelPath && !D.legacyGelUrl ? " · no gel image" : ""}${!D.date ? " · no date" : ""}${D.control !== "none" && !D.controlPath && !D.controlSame ? " · no control image" : ""}` : ""))}</span></div>
+      </div>`;
+    return `<p class="pnav"><a href="#/phage/${p.phage_id}">← ${esc(p.phage_name)}</a> ${stepper}</p>
+      <div class="card"><h2>${D.isNew ? "New digest" : "Digest"} · ${pdb ? `<a href="${esc(pdb)}" target="_blank" rel="noopener" title="Open ${esc(p.phage_name)} on PhagesDB">${esc(p.phage_name)}</a>` : esc(p.phage_name)} <span class="sub">ID ${esc(labId(p))}${p.host_genus ? ` · <i>${esc(p.host_genus)}</i>` : ""}${S.phageYear ? ` · ${S.phageYear}` : ""}</span> <span class="sub prog" title="Digests whose results have been checked against the gel, out of all digests in the database">${(() => { const a = [...S.digestIndex.values()].flat(); return a.length ? `· ${a.filter((x) => x.results_checked).length} of ${a.length} digests checked` : ""; })()}</span></h2>
+      ${genomeBox()}
+      <h4 class="step"><span class="stepn">1</span> Digest image and control</h4>
+      ${imageBlock()}
+      <h4 class="step"><span class="stepn">2</span> Results and gels
+        <span class="redoh${D.redo ? " on" : ""}">( <label class="check"><input type="checkbox" data-redo${D.redo ? " checked" : ""}><b>Redo digest</b></label> <span class="info redoinfo" tabindex="0" aria-label="When to tick Redo digest">i<span class="tip"><b>Tick when the gel cannot give reliable results and should be run again:</b><br>${REDO_WHY.filter((w) => w[0] !== "other").map((w) => w[1]).join(" · ")}<br><span class="sub">Results already entered are kept.</span></span></span> )</span></h4>
+      <details class="sec" data-sec="enz"${openEnz ? " open" : ""}><summary><b>Change enzyme list:</b> ${D.lanes.length ? `${esc(D.lanes.map(laneName).join(", "))} <span class="sub">(change)</span>` : '<span class="sub">tick the lanes on the gel and put them in order</span>'}</summary>${enzymePicker()}</details>
+      ${laneStrip("digest")}
+      ${!ctl && anyBlocked && D.control !== true ? `<div class="note bad">A lane is <b>blocked</b> (${S.genome && S.genome.seq ? "the genome has sites but the gel shows no cut" : "the gel shows no cut; with no genome sequence it is presumed blocked"}). ${D.control === "none" ? "No control was run, so the blocked result stays provisional: there is no proof the enzyme was working." : "Blocked results are only counted when the control digested as expected: answer that in the Control section."}</div>` : ""}
+      ${D.uncut === "multiple" && D.lanes.some((L) => L.sp === "uncut") ? `<div class="unwhy"><div class="whyrow"><b>Reviewer: why does the uncut lane show 2+ bands?</b> ${UNCUT_WHY.map((w) => `<button class="why ${D.uncutWhy === w[0] ? "on" : ""}" data-uwhy="${w[0]}" title="${w[2]}">${w[1]}</button>`).join("")}
+              <input type="text" class="whynote" data-f="uncutNote" maxlength="300" value="${esc(D.uncutNote || "")}" placeholder="${D.uncutWhy === "other" ? "Describe the reason" : "Note (optional), e.g. sizes of the bands"}"></div></div>` : ""}
+      ${labGels()}
       <div class="savebar">
         <button class="primary" data-act="save"${S.busy ? " disabled" : ""}>Save</button>
         <span class="stepper"><button data-act="saveprev"${S.busy ? " disabled" : ""} title="Saves any changes, then opens the previous phage in the Phages tab's list (its order and filters). Keyboard: Ctrl + ←">◀ Previous</button><span class="pos" title="This phage's place in the Phages tab's list">${phagePos()}</span><button data-act="savenext"${S.busy ? " disabled" : ""} title="Saves any changes, then opens the next phage in the Phages tab's list (its order and filters). Keyboard: Ctrl + →">Next ▶</button></span>
@@ -1884,8 +1968,8 @@
     if (t.dataset.pe) {
       const a = t.dataset.pe;
       if (a === "save") { if (S.pe) await savePresetEdit(); return; }
-      if (a === "new") S.pe = { id: null, name: "", lanes: ["L", "U"] };
-      else if (a === "edit") { const P = S.presets.find((x) => x.restriction_enzyme_preset_id === t.dataset.id); if (P) S.pe = { id: P.restriction_enzyme_preset_id, name: P.preset_name, lanes: (Array.isArray(P.lane_layout) ? P.lane_layout : []).slice() }; }
+      if (a === "new") S.pe = { id: null, name: "", lanes: ["L", "U"], year: new Date().getFullYear(), hosts: [] };
+      else if (a === "edit") { const P = S.presets.find((x) => x.restriction_enzyme_preset_id === t.dataset.id); if (P) S.pe = { id: P.restriction_enzyme_preset_id, name: P.preset_name, lanes: (Array.isArray(P.lane_layout) ? P.lane_layout : []).slice(), year: P.preset_year || null, hosts: presetHosts(P).slice() }; }
       else if (a === "cancel") S.pe = null;
       else if (a === "addladder" && S.pe) S.pe.lanes.push("L");
       S.msg = ""; S.presetDel = null; render(); return;
@@ -1947,6 +2031,17 @@
   document.addEventListener("change", async (ev) => {
     const t = ev.target, D = S.D;
     if (t.dataset.lrows !== undefined) { S.rows = t.value; render(); return; }
+    if (t.dataset.pehost !== undefined && S.pe) { const h = t.dataset.pehost, i = S.pe.hosts.indexOf(h); if (t.checked && i < 0) S.pe.hosts.push(h); if (!t.checked && i >= 0) S.pe.hosts.splice(i, 1); render(); return; }
+    if (t.dataset.ctlwhere !== undefined && D) {
+      if (t.dataset.ctlwhere === "none") D.control = "none"; else { D.controlSame = t.dataset.ctlwhere === "1"; if (D.control === "none") D.control = null; }
+      S.msg = ""; render(); return;
+    }
+    if (t.dataset.ctlok !== undefined && D) { D.control = t.dataset.ctlok === "true"; S.msg = ""; render(); return; }
+    if (t.dataset.shows !== undefined && D) {   // what the uploaded picture contains
+      if (t.dataset.shows === "control") { D.controlSame = t.checked; if (t.checked && D.control === "none") D.control = null; }
+      else D.shows[t.dataset.shows] = t.checked;
+      S.msg = ""; render(); return;
+    }
     if (t.dataset.alignbp !== undefined) { S.alignBp = Number(t.value); return; }
     if (t.dataset.redo !== undefined && D) { D.redo = t.checked; S.msg = ""; render(); return; }
     if (t.dataset.lf && t.tagName === "SELECT") { S.filters[t.dataset.lf] = t.value; S.scroll.list = 0; render(); return; }
@@ -1983,7 +2078,9 @@
     if (!t.dataset || !t.dataset.gelnum || !S.D) return;
     if (t.dataset.gelnum === "run") GEL_OPT.run = Number(t.value) / 100; else GEL_OPT[t.dataset.gelnum] = Number(t.value);
     const o = t.parentElement.querySelector("output"); if (o) o.textContent = t.dataset.gelnum === "run" ? `${t.value}%` : `${t.value}px`;
-    const v = document.getElementById("vgel"); if (v && K(S.tab).seq) v.innerHTML = virtualGel(S.tab);
+    const row = !!document.querySelector(".gels.fourup");
+    const v = document.getElementById("vgel"); if (v && K(S.tab).seq) v.innerHTML = virtualGel(S.tab, row ? ROW_GEL : null);
+    const vc = document.getElementById("vgelc"); if (vc && S.control && S.control.seq) vc.innerHTML = virtualGel("control", Object.assign({ scale: false }, ROW_GEL));
   });
   // The guide line is dragged directly; its position is kept when the page redraws.
   document.addEventListener("pointerdown", (ev) => {
@@ -2009,7 +2106,7 @@
     else if (ev.target.dataset && ev.target.dataset.f && S.D) S.D[ev.target.dataset.f] = ev.target.value;
   });
   document.addEventListener("toggle", (ev) => { const k = ev.target.dataset && ev.target.dataset.sec; if (k) S.open[k] = ev.target.open; }, true);
-  document.addEventListener("input", (ev) => { const t = ev.target; if (S.pe && t.dataset && t.dataset.pename !== undefined) S.pe.name = t.value; if (S.ze && t.dataset && t.dataset.zef) S.ze[t.dataset.zef] = t.value; });
+  document.addEventListener("input", (ev) => { const t = ev.target; if (S.pe && t.dataset && t.dataset.pename !== undefined) S.pe.name = t.value; if (S.pe && t.dataset && t.dataset.peyear !== undefined) S.pe.year = Number(t.value) || null; if (S.ze && t.dataset && t.dataset.zef) S.ze[t.dataset.zef] = t.value; });
   document.addEventListener("submit", (ev) => {
     if (ev.target.id !== "enzadd") return;
     ev.preventDefault();

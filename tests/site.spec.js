@@ -104,7 +104,7 @@ test.describe("Digest page", () => {
     await page.evaluate(() => { location.hash = "#/phage/p08/digest/xp08"; });
     await page.waitForSelector("table.results");
     await expect(page.locator("[data-chk]")).toHaveCount(0);
-    await expect(page.locator('[data-act="savenext"]')).toHaveText("Next ▶");
+    await expect(page.locator('.savebar [data-act="savenext"]')).toHaveText("Next ▶");
     await page.locator("table.results td.un button", { hasText: "1 band" }).click();
     await page.click('[data-act="save"]');
     await expect(page.locator(".savebar .msg")).toContainText("Saved");
@@ -129,13 +129,14 @@ test.describe("Digest page", () => {
   test("a new digest starts on today's date, then takes the date of its gel file", async ({ page }) => {
     await open(page, "#/phage/p08/digest/new");
     await page.waitForSelector(".savebar");
-    await expect(page.locator('details[data-sec="ctl"] [data-ctlsame="1"]')).toHaveClass(/on/);   // "On the lab gel image" is the default
+    await expect(page.locator('[data-ctlwhere="1"]')).toBeChecked();              // the control is taken to be on this image
+    await expect(page.locator(".gels.fourup .gladder select")).toHaveValue("100 bp ladder (PstI + NcoI)");   // the default ladder, beside the gel image
     const today = await page.evaluate(() => { const d = new Date(), z = (n) => String(n).padStart(2, "0"); return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}`; });
     await expect(page.locator('input[data-f="date"]')).toHaveValue(today);
     // a gel image then gives the digest the file's own date
     const fs = require("fs"), os = require("os"), old = path.join(os.tmpdir(), "old-gel.png");
     fs.copyFileSync(path.join(__dirname, "fixtures", "gel.png"), old); fs.utimesSync(old, new Date("2026-10-15T12:00:00"), new Date("2026-10-15T12:00:00"));
-    await page.setInputFiles('#gels [data-upload="gel"]', old);
+    await page.setInputFiles('.imgblock [data-upload="gel"]', old);
     await expect(page.locator(".savebar .msg")).toContainText("Date set to 2026-10-15");
     await expect(page.locator('input[data-f="date"]')).toHaveValue("2026-10-15");
     await page.evaluate(() => { location.hash = "#/phage/p08/digest/xp08"; });   // a digest that already has results keeps its own date
@@ -150,12 +151,12 @@ test.describe("Digest page", () => {
     await page.evaluate(() => { location.hash = "#/phage/p08/digest/xp08"; });
     await page.waitForSelector("table.results");
     await page.locator("table.results td.un button", { hasText: "2+ bands" }).click();      // an unsaved change
-    await page.click('[data-act="savenext"]');
+    await page.click('.savebar [data-act="savenext"]');
     await expect(page).toHaveURL(new RegExp(`#/phage/${ids[k + 1]}(/digest/x${ids[k + 1]})?$`));
     expect(await db(page, `D.restriction_digest_experiments.find((e) => e.restriction_digest_experiment_id === "xp08").uncut_lane_bands`)).toBe("multiple");
     await page.evaluate(() => { location.hash = "#/phage/p08/digest/xp08"; });
     await page.waitForSelector("table.results");
-    await page.click('[data-act="saveprev"]');
+    await page.click('.savebar [data-act="saveprev"]');
     await expect(page).toHaveURL(new RegExp(`#/phage/${ids[k - 1]}(/digest/x${ids[k - 1]})?$`));
     // the phage page
     await page.evaluate(() => { location.hash = "#/phage/p08"; });
@@ -220,7 +221,7 @@ test.describe("Digest page", () => {
     await page.evaluate((b) => { location.hash = `#/phage/${b}/digest/x${b}`; }, before);
     await page.waitForSelector(".savebar");
     let picked = 0; page.on("filechooser", () => { picked += 1; });
-    await page.click('[data-act="savenext"]');
+    await page.click('.savebar [data-act="savenext"]');
     await expect(page).toHaveURL(/#\/phage\/p07$/);
     await expect(page.locator(".phead")).toBeVisible();
     await page.waitForTimeout(400);
@@ -301,51 +302,64 @@ test.describe("Digest page", () => {
     await expect(page.locator("table.results tbody tr").nth(1).locator("td:not(.un)").first()).toContainText("1 cut");   // BamHI
     expect(await page.evaluate(() => [...window.__FILES__.keys()])).toEqual(["genome-fasta/p08.fasta"]);
   });
-  test("a new digest on a sequenced phage starts with the 2026-TMM-G/C list, and the control's virtual digest is under the digest image", async ({ page }) => {
+  test("a new digest takes the enzyme list for its phage's host and year, and the gels stand on one row", async ({ page }) => {
     await open(page, "#/");
-    await page.addInitScript(() => { window.__DB__.restriction_enzyme_presets.push({ restriction_enzyme_preset_id: "preTMM", preset_name: "2026-TMM-G/C", lane_layout: ["L", "U", "e0", "e4"] }); });
+    await page.addInitScript(() => {
+      const D = window.__DB__, host = D.phage_catalog_public.find((p) => p.phage_id === "p08").host_genus;
+      D.restriction_enzyme_presets.length = 0;
+      D.restriction_enzyme_presets.push({ restriction_enzyme_preset_id: "other", preset_name: "2026-other-host", lane_layout: ["L", "U", "e1"], preset_year: 2026, host_genera: ["Nohost"] });
+      D.restriction_enzyme_presets.push({ restriction_enzyme_preset_id: "y25", preset_name: "2025-list", lane_layout: ["L", "U", "e0"], preset_year: 2025, host_genera: [host] });
+      D.restriction_enzyme_presets.push({ restriction_enzyme_preset_id: "y26", preset_name: "2026-list", lane_layout: ["L", "U", "e0", "e4"], preset_year: 2026, host_genera: [host] });
+    });
     await page.reload();
     await page.waitForSelector("table.list tbody tr");
     await page.evaluate(() => { location.hash = "#/phage/p08/digest/new"; });
     await page.waitForSelector(".savebar");
-    await expect(page.locator("table.results")).toHaveCount(0);                    // no sequence yet: no list is applied
-    await expect(page.locator('details[data-sec="ctl"] .ctlvirt')).toContainText("Lambda DNA");
+    // no isolation date on record: the latest list for this host, with or without a sequence
+    await expect(page.locator("table.results thead th:not(.un)")).toHaveCount(3);  // the row label and two enzymes
+    await expect(page.locator(".savebar .msg")).toContainText('"2026-list" enzyme list was applied');
+    // step 1 holds the control; the page is two steps
+    expect(await page.locator("h4.step").allInnerTexts()).toEqual([expect.stringContaining("Digest image and control"), expect.stringContaining("Results and gels")]);
+    await expect(page.locator('details[data-sec="ctl"]')).toHaveCount(0);
+    // the result table comes before the gels, and the gels are on one row: gel image, virtual lab digest, virtual control digest
+    expect(await page.evaluate(() => !!(document.querySelector("table.results").compareDocumentPosition(document.querySelector("#gels")) & 4))).toBe(true);
+    expect(await page.locator("#gels .gph b").allInnerTexts()).toEqual(["Gel image", "Virtual lab digest", "Virtual control digest"]);
+    await expect(page.locator("#vgelc svg")).toHaveCount(1);                        // lambda, cut with the same enzymes
     const fasta = ">test genome\n" + "ACGT".repeat(300) + "GGATCC" + "ACGT".repeat(300) + "\n";
     await page.setInputFiles("[data-genomeup]", { name: "p08.fasta", mimeType: "text/plain", buffer: Buffer.from(fasta) });
-    await expect(page.locator("table.results thead th:not(.un)")).toHaveCount(3);  // the row label and two enzymes
-    await expect(page.locator("table.results th.un")).toHaveCount(1);
-    // the control is on the lab gel by default, so its lanes are drawn on the same virtual gel, after the phage lanes
-    await expect(page.locator('details[data-sec="ctl"] .ctlvirt')).toHaveCount(0);
-    const labels = () => page.evaluate(() => [...document.querySelectorAll("#vgel svg text")].map((t) => t.textContent.trim()).filter((t) => /^(Ladder|Uncut|λ |[A-Z][a-z]{2}[A-Z])/.test(t)));
-    const two = (await page.locator("table.results thead th:not(.un) .mv").evaluateAll((els) => els.map((e) => e.childNodes[1].textContent.trim())));
-    expect(await labels()).toEqual(["Ladder", "Uncut", two[0], two[1], `λ ${two[0]}`, `λ ${two[1]}`]);
-    const laneOf = (n) => page.locator("table.results thead th:not(.un) .ln").nth(n).innerText();
-    expect(await laneOf(1)).toBe("lane 4");
-    await page.locator('[data-ctllay="interleaved"]').dispatchEvent("click");
-    expect(await labels()).toEqual(["Ladder", "Uncut", two[0], `λ ${two[0]}`, two[1], `λ ${two[1]}`]);
-    expect(await laneOf(1)).toBe("lane 5");                                         // the lane numbers follow the gel
-    await page.locator('[data-ctllay="before"]').dispatchEvent("click");
-    expect(await labels()).toEqual(["Ladder", `λ ${two[0]}`, `λ ${two[1]}`, "Uncut", two[0], two[1]]);
-    await expect(page.locator("table.results th.un .ln")).toHaveText("lane 4");
+    await expect(page.locator("#vgel svg")).toHaveCount(1);
+    const labels = (sel) => page.evaluate((q) => [...document.querySelectorAll(q + " svg text")].map((t) => t.textContent.trim()).filter((t) => /^(Ladder|Uncut|[A-Z][a-z]{2}[A-Z])/.test(t)), sel);
+    expect(await labels("#vgel")).toEqual(await labels("#vgelc"));                  // the same lanes in the same order, each on its own gel
+    const tops = await page.evaluate(() => [...document.querySelectorAll("#gels .gp")].map((e) => Math.round(e.getBoundingClientRect().top)));
+    expect(new Set(tops).size).toBe(1);                                             // one row
+    // a separate control image adds a fourth panel; no control leaves two
+    await page.locator('[data-ctlwhere="0"]').check();
+    expect(await page.locator("#gels .gph b").allInnerTexts()).toEqual(["Gel image", "Control image", "Virtual lab digest", "Virtual control digest"]);
+    await expect(page.locator('.imgblock input[data-upload="control"]')).toBeAttached();
+    await page.locator('[data-ctlwhere="none"]').check();
+    expect(await page.locator("#gels .gph b").allInnerTexts()).toEqual(["Gel image", "Virtual lab digest"]);
+    // what else the picture shows is kept with the image
+    await page.locator('[data-ctlwhere="1"]').check();
+    await page.setInputFiles('.imgblock [data-upload="gel"]', path.join(__dirname, "fixtures", "gel.png"));
+    await expect(page.locator(".savebar .msg")).toContainText("Saved with this digest");
+    await page.locator('[data-shows="lab_virtual"]').check();
+    await page.locator('[data-shows="control_virtual"]').check();
     await page.click('[data-act="save"]');
     await expect(page.locator(".savebar .msg")).toContainText("Saved");
-    expect(await db(page, `(() => { const e = D.restriction_digest_experiments[D.restriction_digest_experiments.length - 1]; return [e.control_on_same_gel, e.control_lane_layout]; })()`)).toEqual([true, "before"]);
-    // a separate control image: the two virtual digests are drawn apart again
-    await page.locator('details[data-sec="ctl"] [data-ctlsame="0"]').dispatchEvent("click");
-    expect(await labels()).toEqual(["Ladder", "Uncut", two[0], two[1]]);
-    await expect(page.locator('details[data-sec="ctl"] .ctlvirt svg')).toHaveCount(1);
+    const x = await db(page, `(() => { const e = D.restriction_digest_experiments[D.restriction_digest_experiments.length - 1]; return [e.control_on_same_gel, Object.values(e.image_contents)[0], e.ladder]; })()`);
+    expect(x).toEqual([true, ["lab", "control", "lab_virtual", "control_virtual"], "100 bp ladder (PstI + NcoI)"]);
   });
   test("Redo digest: one tick box with an info box; it shows on the phage page, the list and Data quality", async ({ page }) => {
     await open(page, "#/phage/p08/digest/xp08");
     await page.waitForSelector("table.results");
-    await expect(page.locator(".redo label")).toHaveText("Redo digest");
-    await expect(page.locator(".redo .tip")).toBeHidden();
-    await page.locator(".redo .info").focus();                                    // hover or focus opens the info box
-    await expect(page.locator(".redo .tip")).toBeVisible();
-    await expect(page.locator(".redo .tip")).toContainText("Missing labels · Poor bands");
-    await expect(page.locator(".redo .tip")).toContainText("Poor image");
-    await page.click(".redo input[data-redo]");
-    await expect(page.locator(".redo")).toContainText("Flagged to be redone");
+    await expect(page.locator("h4.step .redoh label")).toHaveText("Redo digest");  // beside the "Results and gels" heading
+    await expect(page.locator(".redoh .tip")).toBeHidden();
+    await page.locator(".redoh .info").focus();                                   // hover or focus opens the info box
+    await expect(page.locator(".redoh .tip")).toBeVisible();
+    await expect(page.locator(".redoh .tip")).toContainText("Missing labels · Poor bands");
+    await expect(page.locator(".redoh .tip")).toContainText("Poor image");
+    await page.click(".redoh input[data-redo]");
+    await expect(page.locator(".redoh")).toHaveClass(/on/);
     await page.click('[data-act="save"]');
     await expect(page.locator(".savebar .msg")).toContainText("Saved");
     const x = () => db(page, `D.restriction_digest_experiments.find((e) => e.restriction_digest_experiment_id === "xp08").redo_needed`);
@@ -359,26 +373,25 @@ test.describe("Digest page", () => {
     await expect(page.locator(".redolist")).toContainText("Digests to redo (1)");
     await page.click(".redolist a");
     await page.waitForSelector("table.results");
-    await page.click(".redo input[data-redo]");
+    await page.click(".redoh input[data-redo]");
     await page.click('[data-act="save"]');
     await expect(page.locator(".savebar .msg")).toContainText("Saved");
     expect(await x()).toBe(false);
   });
-  test("when the control did not digest, the enzymes that failed can be picked; the duplicate Gel image section is gone", async ({ page }) => {
+  test("the control is set in step 1; when it did not digest, the enzymes that failed can be picked", async ({ page }) => {
     await open(page, "#/phage/p08/digest/xp08");
     await page.waitForSelector("table.results");
-    await expect(page.locator('details[data-sec="gel"] summary')).toContainText("Link to the full-size original");
-    await expect(page.locator('details[data-sec="gel"] input[data-upload]')).toHaveCount(0);      // the gel is added from the Lab digest panel only
+    await expect(page.locator(".imgblock label.origlink input[data-f='gelOriginal']")).toBeVisible();   // the full-size link is in step 1, not folded away
+    await expect(page.locator('details[data-sec="more"]')).toHaveCount(0);
+    await expect(page.locator(".imgblock input[data-upload='gel']")).toHaveCount(1);
     await expect(page.locator(".ctlfail")).toHaveCount(0);
-    await expect(page.locator('.savebar [data-control]')).toHaveCount(0);                          // the question now sits in the Control section
     // this digest has no control: the question is hidden until a place for the control is chosen
-    await expect(page.locator('details[data-sec="ctl"] [data-ctlsame="none"]')).toHaveClass(/on/);
+    await expect(page.locator('[data-ctlwhere="none"]')).toBeChecked();
     await expect(page.locator(".ctlq")).toHaveCount(0);
-    await expect(page.locator(".ctlvirt")).toHaveCount(0);
-    await page.click('details[data-sec="ctl"] [data-ctlsame="1"]');
-    expect(await page.locator(".ctlq [data-control]").allInnerTexts()).toEqual(["Yes", "No"]);
-    await page.click('details[data-sec="ctl"] [data-control="false"]');
-    expect(await page.evaluate(() => { const q = document.querySelector(".ctlq"), w = document.querySelector("[data-ctlsame]"), f = document.querySelector(".ctlfail"); return [!!(w.compareDocumentPosition(q) & 4), !!(q.compareDocumentPosition(f) & 4)]; })).toEqual([true, true]);   // where, then the question, then which enzymes
+    await expect(page.locator("#vgelc")).toHaveCount(0);
+    await page.locator('[data-ctlwhere="1"]').check();
+    expect(await page.locator(".ctlq label.ropt").allInnerTexts()).toEqual(["yes", "no"]);
+    await page.locator('[data-ctlok="false"]').check();
     const names = await page.locator(".ctlfail button.why").allInnerTexts();
     expect(names.length).toBe(await page.locator("table.results thead th:not(.un)").count() - 1);   // one per enzyme
     await page.locator(".ctlfail button.why").nth(0).dispatchEvent("click");
@@ -389,9 +402,9 @@ test.describe("Digest page", () => {
     await expect(page.locator(".savebar .msg")).toContainText("Saved");
     const x = await db(page, `(() => { const e = D.restriction_digest_experiments.find((e) => e.restriction_digest_experiment_id === "xp08"); return [e.positive_control_passed, Object.values(e.control_results)]; })()`);
     expect(x).toEqual([false, ["No digestion"]]);
-    await page.click('details[data-sec="ctl"] [data-control="true"]');
+    await page.locator('[data-ctlok="true"]').check();
     await expect(page.locator(".ctlfail")).toHaveCount(0);
-    await page.click('details[data-sec="ctl"] [data-ctlsame="none"]');             // back to no control: saved as such
+    await page.locator('[data-ctlwhere="none"]').check();                          // back to no control: saved as such
     await expect(page.locator(".ctlq")).toHaveCount(0);
     await page.click('[data-act="save"]');
     await expect(page.locator(".savebar .msg")).toContainText("Saved");
@@ -477,7 +490,7 @@ test.describe("Digest page", () => {
     const fasta = ">test genome\n" + "ACGT".repeat(3000) + "GGATCC" + "ACGT".repeat(3000) + "\n";
     await page.setInputFiles("[data-genomeup]", { name: "p08.fasta", mimeType: "text/plain", buffer: Buffer.from(fasta) });
     await expect(page.locator("#vgel svg")).toHaveCount(1);
-    await page.setInputFiles('#gels [data-upload="gel"]', path.join(__dirname, "fixtures", "gel.png"));
+    await page.setInputFiles('.imgblock [data-upload="gel"]', path.join(__dirname, "fixtures", "gel.png"));
     await expect(page.locator(".savebar .msg")).toContainText("Saved with this digest");
     await page.addStyleTag({ content: "#guide{pointer-events:none !important} #gels .zoomwrap{min-height:420px}" });   // the test picture is tiny
     await page.click('[data-act="align"]');
@@ -504,11 +517,11 @@ test.describe("Digest page", () => {
   test("a lab digest image can be added from the Lab digest panel, as a picture or as a PDF", async ({ page }) => {
     await open(page, "#/phage/p08/digest/xp08");
     await page.waitForSelector("table.results");
-    await expect(page.locator("#gels label.btn", { hasText: "Add a lab digest image" })).toBeVisible();
-    await page.setInputFiles('#gels [data-upload="gel"]', path.join(__dirname, "fixtures", "gel.png"));
+    await expect(page.locator(".imgblock label.btn", { hasText: "Add a digest image" })).toBeVisible();
+    await page.setInputFiles('.imgblock [data-upload="gel"]', path.join(__dirname, "fixtures", "gel.png"));
     await expect(page.locator(".savebar .msg")).toContainText("Image uploaded (600 × 400");
-    await expect(page.locator("#gels label.btn", { hasText: "Replace image" })).toBeVisible();
-    await page.setInputFiles('#gels [data-upload="gel"]', path.join(__dirname, "fixtures", "gel-two-pages.pdf"));
+    await expect(page.locator(".imgblock label.btn", { hasText: "Replace the digest image" })).toBeVisible();
+    await page.setInputFiles('.imgblock [data-upload="gel"]', path.join(__dirname, "fixtures", "gel-two-pages.pdf"));
     await expect(page.locator(".savebar .msg")).toContainText("Page 1 of the PDF's 2 pages was used");
     const up = await page.evaluate(() => [...window.__FILES__.keys()]);
     expect(up.length).toBe(2);
@@ -517,44 +530,39 @@ test.describe("Digest page", () => {
     await expect(page.locator(".savebar .msg")).toContainText("Saved");
     expect(await db(page, `D.restriction_digest_experiments.find((e) => e.restriction_digest_experiment_id === "xp08").gel_image_path`)).toMatch(/^p08\/xp08\/gel-\d+\.jpg$/);
   });
-  test("an uploaded gel image is saved at once, dates an undated digest, and the control image has its own section", async ({ page }) => {
+  test("an uploaded gel image is saved at once and dates an undated digest; the control screen is one click away", async ({ page }) => {
     await open(page, "#/phage/p08/digest/xp08");
     await page.waitForSelector("table.results");
     await page.evaluate(() => { window.__DB__.restriction_digest_experiments.find((e) => e.restriction_digest_experiment_id === "xp08").experiment_date = null; });
     await page.reload(); await page.waitForSelector("table.results");
     await expect(page.locator(".savebar .msg")).toContainText("no gel image");
     await expect(page.locator(".savebar .msg")).toContainText("no date");
-    await page.setInputFiles('#gels [data-upload="gel"]', path.join(__dirname, "fixtures", "gel.png"));
+    await page.setInputFiles('.imgblock [data-upload="gel"]', path.join(__dirname, "fixtures", "gel.png"));
     await expect(page.locator(".savebar .msg")).toContainText("Saved with this digest");
     await expect(page.locator(".savebar .msg")).toContainText("Date set to");
     const x = await db(page, `D.restriction_digest_experiments.find((e) => e.restriction_digest_experiment_id === "xp08")`);
     expect(x.gel_image_path).toMatch(/^p08\/xp08\/gel-\d+\.jpg$/);      // no click on Save was needed
     expect(x.experiment_date).toMatch(/^\d{4}-\d\d-\d\d$/);
-    const sec = page.locator('details[data-sec="ctl"]');
-    await expect(sec.locator("summary")).toContainText("Control");
-    await sec.locator('[data-ctlsame="0"]').click();                                // a separate control image
-    await expect(sec.locator('input[data-upload="control"]')).toBeAttached();      // open by default, under the digest image
-    await expect(page.locator("#gels label.gdate input[data-f='date']")).toBeVisible();   // the date sits in the gel image's header
+    await page.locator('[data-ctlwhere="0"]').check();                              // a separate control image
+    await expect(page.locator('.imgblock input[data-upload="control"]')).toBeAttached();
+    await expect(page.locator(".imgblock label.gdate input[data-f='date']")).toBeVisible();   // the date sits beside the upload button
     await expect(page.locator(".tabs")).toHaveCount(0);                              // no separate Control tab to miss
-    await sec.locator('button[data-tab="control"]').click();
+    await page.locator('.imgblock button[data-tab="control"]').click();
     await expect(page.locator("h4")).toContainText("Control result for each enzyme");
     await page.click('.ctlhead button[data-tab="digest"]');
-    await expect(page.locator("h4")).toContainText("Result for each enzyme");
+    await expect(page.locator("h4.step").nth(1)).toContainText("Results and gels");
   });
-  test("the control can be marked as being on the lab gel image, and the control screen then shows that image", async ({ page }) => {
+  test("the control can be marked as being on the digest image, and the control screen then shows that image", async ({ page }) => {
     await open(page, "#/phage/p08/digest/xp08");
     await page.waitForSelector("table.results");
-    await page.setInputFiles('#gels [data-upload="gel"]', path.join(__dirname, "fixtures", "gel.png"));
+    await page.setInputFiles('.imgblock [data-upload="gel"]', path.join(__dirname, "fixtures", "gel.png"));
     await expect(page.locator(".savebar .msg")).toContainText("Saved with this digest");
-    const sec = page.locator('details[data-sec="ctl"]');
-    if (!(await sec.evaluate((d) => d.open))) await sec.locator("summary").click();
-    await sec.locator('[data-ctlsame="1"]').click();
-    await expect(sec.locator("summary")).toContainText("control is on the lab gel image");
-    await expect(sec.locator('input[data-upload="control"]')).toHaveCount(0);
+    await page.locator('[data-ctlwhere="1"]').check();
+    await expect(page.locator('.imgblock input[data-upload="control"]')).toHaveCount(0);
     await page.click('[data-act="save"]');
     await expect(page.locator(".savebar .msg")).toContainText("Saved");
     expect(await db(page, `D.restriction_digest_experiments.find((e) => e.restriction_digest_experiment_id === "xp08").control_on_same_gel`)).toBe(true);
-    await sec.locator('button[data-tab="control"]').click();
+    await page.locator('.imgblock button[data-tab="control"]').click();
     await expect(page.locator("#gels img").first()).toHaveAttribute("src", /p08\/xp08\/gel-\d+\.jpg/);
     await expect(page.locator("#gels label.btn", { hasText: "Add a separate control image" })).toBeVisible();
   });
@@ -902,9 +910,9 @@ test.describe("Genome upload and checking order", () => {
     await page.locator("table.list tbody tr").first().click();
     await page.locator('a.btn, button', { hasText: "Edit" }).first().click();
     await page.waitForSelector(".savebar");
-    await page.click('[data-act="savenext"]');
+    await page.click('.savebar [data-act="savenext"]');
     await expect(page).toHaveURL(new RegExp(`#/phage/${ids[1]}/digest/x${ids[1]}$`));
-    await page.click('[data-act="savenext"]');
+    await page.click('.savebar [data-act="savenext"]');
     await expect(page).toHaveURL(new RegExp(`#/phage/${ids[2]}/digest/x${ids[2]}$`));
   });
 
@@ -1251,7 +1259,7 @@ test.describe("Uncut lane", () => {
     // 2+ bands flags the digest; the reason is the reviewer's, behind a button
     await expect(page.locator(".unflag")).toContainText("flagged for the lab to review");
     await expect(page.locator(".unflag button")).toHaveCount(0);
-    await page.locator('details[data-sec="more"] > summary').click();                // the reviewer's row is under More options
+    await expect(page.locator(".unwhy .whyrow")).toContainText("Reviewer");            // the reviewer's row sits under the warning
     expect(await page.locator(".unwhy button.why").allInnerTexts()).toEqual(["Two phages", "Nicked DNA", "Digested", "Other", "Not sure"]);
     await page.locator(".unwhy button.why", { hasText: "Nicked DNA" }).click();
     await expect(page.locator(".unwhy button.why.on")).toHaveText("Nicked DNA");
@@ -1266,7 +1274,6 @@ test.describe("Uncut lane", () => {
     await page.evaluate(() => { location.hash = "#/phage/p08/digest/xp08"; });
     await page.waitForSelector("table.results");
     await expect(page.locator("table.results tbody tr").first().locator("td.un button.on")).toHaveText("2+ bands");
-    await expect(page.locator('details[data-sec="more"] > summary')).toContainText("reviewer: reason recorded");
     await expect(page.locator(".unwhy button.why.on")).toHaveText("Nicked DNA");
     await expect(page.locator(".unwhy input.whynote")).toHaveValue("two bands, about 30 and 20 kb");
     await page.locator("table.results tbody tr").first().locator("td.un button", { hasText: "1 band" }).click();

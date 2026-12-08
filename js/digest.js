@@ -41,9 +41,12 @@
   // opts: ladder (name of the ladder to draw), height, run (run time, 1 = standard), gap (space between lanes; 0 makes them touch), numbers / names / scale (false hides those labels).
   function gelSvg(lanes, opts) {
     opts = opts || {};
-    const H = opts.height || 300, laneW = 46, gap = opts.gap == null ? 0 : opts.gap, padB = 10;
+    const H = opts.height || 300, laneW = opts.laneW || 46, gap = opts.gap == null ? 0 : opts.gap, padB = 10;
     const showNum = opts.numbers !== false, showName = opts.names !== false, showScale = opts.scale !== false;
-    const top = 6 + (showNum ? 12 : 0) + (showName ? 12 : 0), left = showScale ? 40 : 4;
+    // Lanes may belong to a group (l.grp, with l.grpLabel on the first lane of a run): the phage's own lanes and the control's.
+    // Each run of a group gets a heading above its lanes; control lanes are tinted. opts.groupSep leaves a space between runs.
+    const hasGrp = lanes.some((l) => l.grp), GH = hasGrp ? 15 : 0, SEP = hasGrp && opts.groupSep ? 14 : 0;
+    const top = 6 + GH + (showNum ? 12 : 0) + (showName ? 12 : 0), left = showScale ? 40 : 4;
     const lad = ladderBands(opts.ladder), ladBp = lad.map((b) => b[0]), heavy = new Set(lad.filter((b) => b[1] >= 90).map((b) => b[0]));
     const all = lanes.flatMap((l) => (l.kind === "ladder" ? ladBp : l.fragments || []));
     const maxBp = Math.max(10000, ...all), minBp = 100;
@@ -51,19 +54,26 @@
     const run = opts.run || 1;
     const y = (bp) => top + 8 + (Math.log10(maxBp) - Math.log10(Math.max(bp, minBp))) / (Math.log10(maxBp) - Math.log10(minBp)) * (H - 20) * run;
     const onGel = (bp) => y(bp) <= top + H - 3;
-    const W = left + lanes.length * laneW + Math.max(0, lanes.length - 1) * gap + 4;
+    const xs = []; { let x = left; lanes.forEach((l, i) => { if (i && SEP && l.grp !== lanes[i - 1].grp) x += SEP; xs.push(x); x += laneW + gap; }); }
+    const runs = []; lanes.forEach((l, i) => { const r = runs[runs.length - 1]; if (r && r.grp === l.grp) r.to = i; else runs.push({ grp: l.grp, from: i, to: i, label: l.grpLabel || "" }); });
+    const W = (lanes.length ? xs[lanes.length - 1] + laneW : left) + 4;
     let s = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${top + H + padB}" width="${W}" height="${top + H + padB}" role="img" aria-label="Virtual digest">`;
     if (showScale) {
       s += `<g font-family="system-ui,Arial,sans-serif" font-size="9" fill="#5f6368" text-anchor="end">`;
       for (const bp of ladBp.filter(onGel)) s += `<text x="${left - 5}" y="${(y(bp) + 3).toFixed(1)}">${bp >= 1000 ? bp / 1000 + " kb" : bp}</text>`;
       s += `</g>`;
     }
-    s += `<rect x="${left}" y="${top}" width="${W - left - 4}" height="${H}" rx="4" fill="${gap ? "none" : "#111"}"/>`;
+    if (!hasGrp) s += `<rect x="${left}" y="${top}" width="${W - left - 4}" height="${H}" rx="4" fill="${gap ? "none" : "#111"}"/>`;
+    else for (const r of runs) {
+      const x0 = xs[r.from], x1 = xs[r.to] + laneW, ctl = r.grp === "ctl", col = ctl ? "#1a56b0" : "#3c4043";
+      s += `<rect x="${x0}" y="${top}" width="${x1 - x0}" height="${H}" rx="4" fill="${gap ? "none" : ctl ? "#14233f" : "#111"}"/>`;
+      if (r.label && r.to > r.from) s += `<text x="${(x0 + x1) / 2}" y="11" font-family="system-ui,Arial,sans-serif" font-size="10.5" font-weight="700" fill="${col}" text-anchor="middle">${esc(r.label)}</text><rect x="${x0 + 2}" y="14" width="${x1 - x0 - 4}" height="2" rx="1" fill="${col}"/>`;
+    }
     lanes.forEach((l, i) => {
-      const x = left + i * (laneW + gap);
+      const x = xs[i];
       if (showNum) s += `<text x="${x + laneW / 2}" y="${showName ? top - 16 : top - 4}" font-family="system-ui,Arial,sans-serif" font-size="10" font-weight="700" fill="#202124" text-anchor="middle">${i + 1}</text>`;
-      if (showName) s += `<text x="${x + laneW / 2}" y="${top - 4}" font-family="system-ui,Arial,sans-serif" font-size="9.5" fill="#202124" text-anchor="middle">${esc(l.label)}</text>`;
-      if (gap) s += `<rect data-lane="1" x="${x}" y="${top}" width="${laneW}" height="${H}" rx="4" fill="#111"/>`;
+      if (showName) s += `<text x="${x + laneW / 2}" y="${top - 4}" font-family="system-ui,Arial,sans-serif" font-size="${laneW < 40 ? 8.5 : 9.5}" fill="${l.grp === "ctl" ? "#1a56b0" : "#202124"}"${l.grp === "ctl" ? ' font-weight="700"' : ""} text-anchor="middle">${esc(l.label)}</text>`;
+      if (gap) s += `<rect data-lane="1" x="${x}" y="${top}" width="${laneW}" height="${H}" rx="4" fill="${l.grp === "ctl" ? "#14233f" : "#111"}"/>`;
       else s += `<rect data-lane="1" x="${x}" y="${top}" width="${laneW}" height="${H}" fill="none"><title>${i + 1}. ${esc(l.label)}</title></rect>`;
       const bands = (l.kind === "ladder" ? ladBp : (l.fragments || []).slice(0, 80)).filter(onGel);
       for (const bp of bands) {

@@ -278,3 +278,40 @@ details[data-sec="more"] .unwhy{margin:8px 0;padding:8px 12px;border:1px solid #
 .gels.aligning .zoomwrap img{pointer-events:none}
 .gels details[data-sec="vopt"]{margin:4px 0 6px}
 .gels details[data-sec="vopt"] > summary{padding:4px 10px;font-size:12.5px}
+/* digest page in steps */
+h4.step{display:flex;align-items:center;gap:8px;margin:22px 0 8px;padding-top:14px;border-top:1px solid var(--line);font-size:15px}
+h4.step .stepn{display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:50%;background:var(--blue);color:#fff;font-size:12.5px;font-weight:700}
+.imgblock{display:flex;flex-direction:column;gap:8px;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:#fafbfc}
+.imgblock .row{align-items:center;gap:10px;flex-wrap:wrap;margin:0}
+.imgblock label.btn.primaryish{background:var(--blue);border-color:var(--blue);color:#fff;font-weight:600;padding:6px 14px;border-radius:6px;cursor:pointer}
+.imgblock .shows label.pick{margin:0}
+.imgblock label.origlink{margin:0}
+.pcard .ptag{font-size:11.5px;color:#174ea6;background:#e8f0fe;border-radius:10px;padding:1px 8px;margin-left:6px}
+.pemeta{align-items:center;gap:8px;flex-wrap:wrap;margin:8px 0}
+.pnav .stepper{display:inline-flex;align-items:center;gap:4px;margin-left:6px}
+/* digest page: compact step 1, redo in the heading, four gels on a row */
+.imgblock .shows{display:inline-flex;align-items:center;gap:8px;flex-wrap:wrap}
+.imgblock .ctlrow{gap:12px}
+.imgblock .rgroup{display:inline-flex;gap:2px;border:1px solid var(--line);border-radius:16px;padding:2px;background:#fff}
+.imgblock label.ropt{display:inline-flex;align-items:center;gap:5px;padding:2px 10px;border-radius:14px;font-size:12.5px;cursor:pointer;margin:0}
+.imgblock label.ropt.on{background:#e8f0fe;color:#174ea6;font-weight:600}
+.imgblock label.ropt input{margin:0}
+.imgblock .ctlq{display:inline-flex;align-items:center;gap:6px}
+.imgblock .ctlfail{margin:0}
+.imgblock label.origlink{display:flex;align-items:center;gap:10px;margin:0}
+.imgblock label.origlink input{flex:1;min-width:220px}
+h4.step .redoh{margin-left:10px;font-weight:400;font-size:13px;color:var(--sub);display:inline-flex;align-items:center;gap:6px}
+h4.step .redoh.on{color:#b3261e}
+h4.step .redoh.on b{color:#b3261e}
+.redoinfo{position:relative;display:inline-flex;align-items:center;justify-content:center;width:17px;height:17px;border-radius:50%;border:1px solid var(--sub);color:var(--sub);font-size:11px;font-weight:700;font-style:italic;cursor:help}
+.redoinfo .tip{display:none;position:absolute;left:22px;top:-8px;width:420px;max-width:70vw;background:#fff;border:1px solid var(--line);border-radius:8px;box-shadow:0 6px 18px rgba(0,0,0,.14);padding:10px 12px;font-size:12.5px;font-weight:400;font-style:normal;color:var(--ink);line-height:1.5;z-index:30}
+.redoinfo:hover .tip,.redoinfo:focus .tip{display:block}
+.gels.fourup{display:flex;gap:14px;align-items:flex-start;position:relative}
+.gels.fourup .gp.photo{flex:1 1 0;min-width:220px}
+.gels.fourup .gp.virt{flex:0 0 auto;max-width:42%}
+.gels.fourup .gph{min-height:26px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.gels.fourup .gp.virt .gelscroll{overflow-x:auto}
+.gels.fourup .ctlvirt{margin:0}
+.gels.fourup .gph .gladder{margin-left:8px}
+.gels.fourup .gph .gladder select{padding:2px 6px;font-size:12.5px;max-width:190px}
+.gels.fourup .gp.photo .gph{overflow:visible;white-space:normal}
