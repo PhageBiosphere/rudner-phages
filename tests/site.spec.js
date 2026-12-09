@@ -88,8 +88,8 @@ test.describe("Phage page", () => {
     await expect(page.locator(".pnav a").first()).toHaveText("← All phages");
     await page.evaluate(() => { location.hash = "#/phage/p09/digest/xp09"; });
     await page.waitForSelector(".savebar");
-    await expect(page.locator(".dstrip .dimg")).toHaveCount(1);
-    await expect(page.locator(".dstrip label.btn")).toContainText("+ Add another digest image");
+    await expect(page.locator(".dstrip")).toHaveCount(0);                                 // one image: no row of images to choose from
+    await expect(page.locator(".imgblock label.addmore")).toContainText("+ Add another digest image for this phage");
     await page.evaluate(() => { location.hash = "#/phage/p08/digest/xp08"; });
     await page.waitForSelector(".savebar");
     await expect(page.locator(".pnav a").first()).toHaveAttribute("href", "#/phage/p08");
@@ -99,9 +99,9 @@ test.describe("Phage page", () => {
     await open(page, "#/phage/p09/digest/xp09");
     await page.waitForSelector(".savebar");
     const gel = path.join(__dirname, "fixtures", "gel.png");
-    await page.setInputFiles(".dstrip [data-replicate]", gel);
+    await page.setInputFiles(".imgblock [data-replicate]", gel);
     await expect(page.locator(".dstrip .dimg")).toHaveCount(2);
-    await page.setInputFiles(".dstrip [data-replicate]", gel);
+    await page.setInputFiles(".imgblock [data-replicate]", gel);
     await expect(page.locator(".dstrip .dimg")).toHaveCount(3);
     await expect(page).toHaveURL(/#\/phage\/p09\/digest\/xp09$/);                       // still on the first digest
     await expect(page.locator(".dstrip .dimg.on")).toHaveCount(1);
@@ -582,8 +582,8 @@ test.describe("Digest page", () => {
     await expect(page.locator(".imgblock label.btn", { hasText: "Add a digest image" })).toBeVisible();
     await page.setInputFiles('.imgblock [data-upload="gel"]', path.join(__dirname, "fixtures", "gel.png"));
     await expect(page.locator(".savebar .msg")).toContainText("Image uploaded (600 × 400");
-    await expect(page.locator(".imgblock label.btn", { hasText: "Replace the digest image" })).toBeVisible();
-    await page.setInputFiles('.imgblock [data-upload="gel"]', path.join(__dirname, "fixtures", "gel-two-pages.pdf"));
+    await expect(page.locator(".gp.photo label.greplace", { hasText: "Replace the digest image" })).toBeVisible();
+    await page.setInputFiles('.gp.photo [data-upload="gel"]', path.join(__dirname, "fixtures", "gel-two-pages.pdf"));
     await expect(page.locator(".savebar .msg")).toContainText("Page 1 of the PDF's 2 pages was used");
     const up = await page.evaluate(() => [...window.__FILES__.keys()]);
     expect(up.length).toBe(2);
