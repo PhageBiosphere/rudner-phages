@@ -74,8 +74,9 @@
   // Images already recorded for the phage itself (for most phages these are the PhagesDB digest pictures).
   const srcName = (u) => (/phagesdb\.org/i.test(u || "") ? "PhagesDB" : "the phage record");
   // Where a phage opens: straight on its digest (a new one when it has none); its own page only when there are several digests to choose from.
-  const phageHref = (pid) => { const d = (S.digestIndex && S.digestIndex.get(pid)) || []; return d.length === 0 ? `#/phage/${pid}/digest/new` : d.length === 1 ? `#/phage/${pid}/digest/${d[0].restriction_digest_experiment_id}` : `#/phage/${pid}`; };
-  const backHref = (pid) => (((S.digestIndex && S.digestIndex.get(pid)) || []).length > 1 ? `#/phage/${pid}` : "#/");   // from a digest: the phage's page when it has several digests, else the list
+  // A phage opens on a digest page: a new one when it has none, else its first digest. Its other digests are one click away in the page's Digests section.
+  const phageHref = (pid) => { const d = ((S.digestIndex && S.digestIndex.get(pid)) || []).slice().sort((x, y) => String(x.created_at || "9999").localeCompare(String(y.created_at || "9999"))); return d.length ? `#/phage/${pid}/digest/${d[0].restriction_digest_experiment_id}` : `#/phage/${pid}/digest/new`; };
+  const backHref = () => "#/";
   const differs = (observed, virtual) => !!(observed && virtual && observed !== "Uninterpretable" && observed !== virtual);   // the gel does not show what the sequence predicts
   const phageGel = () => (S.phage && S.phage.restriction_digest_image_url) || "";
   // The virtual digest is always drawn from the DNA sequence so every phage looks the same; PhagesDB virtual images are not used.
@@ -628,17 +629,11 @@
   async function saveAndStep(dir) {
     const D = S.D, cur = S.phage.phage_id;
     const order = phageOrder();          // read before saving: once checked, this phage may no longer pass a "need checking" filter
-    const stops = [];
-    for (const p of order) {
-      const ds = S.digestIndex.get(p.phage_id) || [];
-      if (ds.length) for (const d of ds) stops.push([p.phage_id, d.restriction_digest_experiment_id]); else stops.push([p.phage_id, ""]);
-    }
-    let i = stops.findIndex((t) => t[1] === D.id);
-    if (i < 0) { const mine = stops.map((t, k) => (t[0] === cur ? k : -1)).filter((k) => k >= 0); i = dir > 0 ? mine[mine.length - 1] : mine[0]; }   // a digest not saved yet
+    const i = order.findIndex((p) => p.phage_id === cur);   // Previous and Next move between phages; a phage's other digests are in the Digests section
     if (isDirty() && !(await save())) return;
-    const t = stops[i + dir];
+    const t = i < 0 ? null : order[i + dir];
     if (!t) { S.msg = `${S.msg && S.msg.startsWith("Saved") ? "Saved. " : ""}This is the ${dir > 0 ? "last" : "first"} phage in the Phages tab's list.`; render(); return; }
-    location.hash = t[1] ? `#/phage/${t[0]}/digest/${t[1]}` : `#/phage/${t[0]}/digest/new`;
+    location.hash = phageHref(t.phage_id);
   }
   // The Rudner Lab database page shows the image in the phage record. A phage with no image there (no PhagesDB picture)
   // gets the address of its first uploaded gel, so the upload shows on that page too. A record that points at PhagesDB,
@@ -1431,7 +1426,7 @@
       await loadBase();
       if (onDigest) { const ex = await sb.from("restriction_digest_experiments").select("*").eq("phage_id", S.phage.phage_id).order("experiment_date", { ascending: false }); if (!ex.error) S.digests = ex.data || []; }   // the page stays as it is; only the list of this phage's digests is read again
       else await loadPhage(S.phage.phage_id);
-      S.msg = onDigest ? `Image ${digestsOf(S.phage.phage_id).findIndex((x) => x.restriction_digest_experiment_id === id) + 1} added.${pdfNote(r)} Click it at the top of the page to enter its results.` : `Digest image added.${pdfNote(r)} Use Add digest result on its card to record the enzymes and results.`;
+      S.msg = onDigest ? `Digest ${digestsOf(S.phage.phage_id).findIndex((x) => x.restriction_digest_experiment_id === id) + 1} added.${pdfNote(r)} Click it in the Digests section to enter its results.` : `Digest image added.${pdfNote(r)} Use Add digest result on its card to record the enzymes and results.`;
     } catch (err) { S.msg = `Image not added: ${err.message || err}`; }
     S.busy = ""; render();
   }
@@ -1452,11 +1447,12 @@
   const digestsOf = (pid) => ((S.digestIndex && S.digestIndex.get(pid)) || []).slice().sort((x, y) => String(x.created_at || "9999").localeCompare(String(y.created_at || "9999")));   // in the order they were added, so a number never changes
   function digestStrip() {
     const p = S.phage, D = S.D, ds = digestsOf(p.phage_id);
-    if (ds.length + (D.isNew ? 1 : 0) < 2) return "";   // one image: nothing to choose between
+    if (!ds.length) return "";   // a phage's first digest: nothing to list yet
     const item = (x, i) => { const on = x.restriction_digest_experiment_id === D.id, lanes = (Array.isArray(x.lane_layout) ? x.lane_layout : []).some((t) => t !== "L" && t !== "U");
-      return `<a class="dimg${on ? " on" : ""}" href="#/phage/${p.phage_id}/digest/${x.restriction_digest_experiment_id}" title="${on ? "The digest image shown on this page" : "Open this digest image to enter or change its results"}">Image ${i + 1} <span>${esc(x.experiment_date || "no date")}</span>${x.results_checked ? ' <span class="ok">✓</span>' : lanes ? "" : ' <span class="todo">results to add</span>'}</a>`; };
-    return `<div class="dstrip"><b>Digest images for this phage:</b> ${ds.map(item).join("")}${D.isNew ? '<span class="dimg on">New image</span>' : ""}
-      ${ds.length > 1 ? `<a class="sub" href="#/phage/${p.phage_id}">all on one page</a>` : ""}</div>`;
+      return `<a class="dimg${on ? " on" : ""}" href="#/phage/${p.phage_id}/digest/${x.restriction_digest_experiment_id}" title="${on ? "The digest shown below" : "Open this digest to enter or change its results"}">Digest ${i + 1} <span>${esc(x.experiment_date || "no date")}</span>${x.results_checked ? ' <span class="ok">✓ done</span>' : lanes ? ' <span class="todo">in progress</span>' : ' <span class="todo">results to add</span>'}${x.redo_needed ? ' <span class="bad">redo</span>' : ""}</a>`; };
+    return `<div class="dstrip"><h4 class="dhead">Digests <span class="sub">of this phage: ${ds.length}${ds.length > 1 || D.isNew ? ". The one outlined is shown below; click another to open it." : ""}</span></h4>
+      <div class="dtabs">${ds.map(item).join("")}${D.isNew ? '<span class="dimg on">New digest <span>not saved yet</span></span>' : `<label class="btn addmore" title="A second gel for the same phage, for example a repeat of the digest. JPEG, PNG, TIFF or PDF. It becomes a new digest with its own results; changes on this page are saved first.">+ Add another digest image<input type="file" accept="image/jpeg,image/png,image/webp,image/tiff,application/pdf,.pdf,.tif,.tiff" data-replicate hidden></label>`}
+      ${ds.length > 1 ? `<a class="sub dall" href="#/phage/${p.phage_id}" title="Every digest of this phage on one page, with a summary of the results">Summary of all ${ds.length} digests</a>` : ""}</div></div>`;
   }
   function viewPhage() {
     const p = S.phage, pdb = phagesdbUrl(p), prev = phageNeighbour(-1), next = phageNeighbour(1);
@@ -1675,7 +1671,7 @@
     const tick = (key, label, on, tip) => `<label class="pick${on ? " on" : ""}" title="${tip}"><input type="checkbox" data-shows="${key}"${on ? " checked" : ""}><span>${label}</span></label>`;
     const opt = (name, val, on, label, tip) => `<label class="ropt${on ? " on" : ""}" title="${tip}"><input type="radio" name="${name}" ${name === "ctlwhere" ? `data-ctlwhere="${val}"` : `data-ctlok="${val}"`}${on ? " checked" : ""}><span>${label}</span></label>`;
     return `<div class="imgblock">
-      <div class="row">${k.ownImg ? "" : `<label class="btn primaryish" title="JPEG, PNG, TIFF or PDF. A TIFF, or a PDF's first page, is turned into an image. A smaller copy is stored.">Add a digest image<input type="file" accept="image/jpeg,image/png,image/webp,image/tiff,application/pdf,.pdf,.tif,.tiff" data-upload="gel" hidden></label>`}${D.isNew ? "" : `<label class="btn ${k.ownImg ? "primaryish " : ""}addmore" title="A second gel for the same phage, for example a repeat of the digest. JPEG, PNG, TIFF or PDF. It gets its own page for its results; changes on this page are saved first.">+ Add another digest image for this phage<input type="file" accept="image/jpeg,image/png,image/webp,image/tiff,application/pdf,.pdf,.tif,.tiff" data-replicate hidden></label>`}
+      <div class="row">${k.ownImg ? "" : `<label class="btn primaryish" title="JPEG, PNG, TIFF or PDF. A TIFF, or a PDF's first page, is turned into an image. A smaller copy is stored.">Add a digest image<input type="file" accept="image/jpeg,image/png,image/webp,image/tiff,application/pdf,.pdf,.tif,.tiff" data-upload="gel" hidden></label>`}
         <span class="sub">${k.ownImg ? "image added" : k.img ? `showing the image from ${srcName(k.img)}` : "no image yet"}</span>
         <label class="check gdate" title="The day the gel was run. A new digest takes the date of its gel file; change it here if that is wrong.">Date <input type="date" data-f="date" value="${esc(D.date)}"></label>
         <span class="shows"><span class="sub">The image also shows:</span>
@@ -1731,8 +1727,8 @@
     const hasControl = !!D.controlPath || Object.keys(D.controlCalls).length > 0;
     const tab = (t, label, mark) => `<button class="tab ${S.tab === t ? "on" : ""}" data-tab="${t}">${label}${mark ? ` <span class="sub">${mark}</span>` : ""}</button>`;
     const pdb = phagesdbUrl(p);
-    const stepper = `<span class="stepper"><button data-act="saveprev"${S.busy ? " disabled" : ""} title="Saves any changes, then opens the previous phage in the Phages tab's list. Keyboard: Ctrl + ←">◀ Previous</button><span class="pos" title="This phage's place in the Phages tab's list">${phagePos()}</span><button data-act="savenext"${S.busy ? " disabled" : ""} title="Saves any changes, then opens the next phage in the Phages tab's list. Keyboard: Ctrl + →">Next ▶</button></span>`;
-    const back = backHref(p.phage_id), backLabel = back === "#/" ? "← All phages" : `← ${esc(p.phage_name)}: all ${(S.digestIndex.get(p.phage_id) || []).length} digests`;
+    const stepper = `<span class="stepper"><button data-act="saveprev"${S.busy ? " disabled" : ""} title="Saves any changes, then opens the previous phage in the Phages tab's list. Keyboard: Ctrl + ←">◀ Previous phage</button><span class="pos" title="This phage's place in the Phages tab's list">${phagePos()}</span><button data-act="savenext"${S.busy ? " disabled" : ""} title="Saves any changes, then opens the next phage in the Phages tab's list. Keyboard: Ctrl + →">Next phage ▶</button></span>`;
+    const back = "#/", backLabel = "← All phages";
     if (ctl) return `<p><a href="${back}">${backLabel}</a></p>
       <div class="card"><h2>${D.isNew ? "New digest" : "Digest"} · ${pdb ? `<a href="${esc(pdb)}" target="_blank" rel="noopener" title="Open ${esc(p.phage_name)} on PhagesDB">${esc(p.phage_name)}</a>` : esc(p.phage_name)} <span class="sub">ID ${esc(labId(p))}${p.host_genus ? ` · <i>${esc(p.host_genus)}</i>` : ""}${S.phageYear ? ` · ${S.phageYear}` : ""}</span> <span class="sub prog" title="Digests whose results have been checked against the gel, out of all digests in the database">${(() => { const a = [...S.digestIndex.values()].flat(); return a.length ? `· ${a.filter((x) => x.results_checked).length} of ${a.length} digests checked` : ""; })()}</span></h2>
       ${genomeBox()}
@@ -1745,15 +1741,15 @@
       <details class="sec" data-sec="ctl"${openCtl ? " open" : ""}><summary><b>Control image and control DNA</b> <span class="sub">${[controlWhere(D), esc(k.dnaName)].join(" · ")}</span></summary>${controlDetails()}</details>
       <div class="savebar">
         <button class="primary" data-act="save"${S.busy ? " disabled" : ""}>Save</button>
-        <span class="stepper"><button data-act="saveprev"${S.busy ? " disabled" : ""} title="Saves any changes, then opens the previous phage in the Phages tab's list (its order and filters). Keyboard: Ctrl + ←">◀ Previous</button><span class="pos" title="This phage's place in the Phages tab's list">${phagePos()}</span><button data-act="savenext"${S.busy ? " disabled" : ""} title="Saves any changes, then opens the next phage in the Phages tab's list (its order and filters). Keyboard: Ctrl + →">Next ▶</button></span>
+        <span class="stepper"><button data-act="saveprev"${S.busy ? " disabled" : ""} title="Saves any changes, then opens the previous phage in the Phages tab's list (its order and filters). Keyboard: Ctrl + ←">◀ Previous phage</button><span class="pos" title="This phage's place in the Phages tab's list">${phagePos()}</span><button data-act="savenext"${S.busy ? " disabled" : ""} title="Saves any changes, then opens the next phage in the Phages tab's list (its order and filters). Keyboard: Ctrl + →">Next phage ▶</button></span>
         <button data-act="cancel"${S.busy ? " disabled" : ""} title="Leaves this digest without saving; anything changed since the last save is dropped">Cancel</button>
         ${!D.isNew && (S.role === "owner" || S.role === "editor" || (S.role === "student" && S.user && D.createdBy === S.user.id)) ? (D.delAsk ? `<span class="t-bad">Delete this digest and all its results?</span><button data-act="delyes"${S.busy ? " disabled" : ""}>Yes, delete</button><button data-act="delno">No</button>` : '<button data-act="del" title="Removes this digest, its results and its uploaded images. This cannot be undone.">Delete digest</button>') : ""}
         <span class="msg">${esc(S.busy || S.msg || (enz.length ? `${D.lanes.length} lane${D.lanes.length === 1 ? "" : "s"} · ${enz.length} enzyme${enz.length === 1 ? "" : "s"}${unset ? ` · ${unset} without a result` : ""}${!D.gelPath && !D.legacyGelUrl ? " · no gel image" : ""}${!D.date ? " · no date" : ""}${D.control !== "none" && !D.controlPath && !D.controlSame ? " · no control image" : ""}` : ""))}</span></div>
       </div>`;
     return `<p class="pnav"><a href="${back}">${backLabel}</a> ${stepper}</p>
-      ${digestStrip()}
       <div class="card"><h2>${D.isNew ? "New digest" : "Digest"} · ${pdb ? `<a href="${esc(pdb)}" target="_blank" rel="noopener" title="Open ${esc(p.phage_name)} on PhagesDB">${esc(p.phage_name)}</a>` : esc(p.phage_name)} <span class="sub">ID ${esc(labId(p))}${p.host_genus ? ` · <i>${esc(p.host_genus)}</i>` : ""}${S.phageYear ? ` · ${S.phageYear}` : ""}</span> <span class="sub prog" title="Digests whose results have been checked against the gel, out of all digests in the database">${(() => { const a = [...S.digestIndex.values()].flat(); return a.length ? `· ${a.filter((x) => x.results_checked).length} of ${a.length} digests checked` : ""; })()}</span></h2>
       ${genomeBox()}
+      ${digestStrip()}
       <h4 class="step"><span class="stepn">1</span> Digest image and control</h4>
       ${imageBlock()}
       <h4 class="step"><span class="stepn">2</span> Results and gels
@@ -1766,7 +1762,7 @@
       ${labGels()}
       <div class="savebar">
         <button class="primary" data-act="save"${S.busy ? " disabled" : ""}>Save</button>
-        <span class="stepper"><button data-act="saveprev"${S.busy ? " disabled" : ""} title="Saves any changes, then opens the previous phage in the Phages tab's list (its order and filters). Keyboard: Ctrl + ←">◀ Previous</button><span class="pos" title="This phage's place in the Phages tab's list">${phagePos()}</span><button data-act="savenext"${S.busy ? " disabled" : ""} title="Saves any changes, then opens the next phage in the Phages tab's list (its order and filters). Keyboard: Ctrl + →">Next ▶</button></span>
+        <span class="stepper"><button data-act="saveprev"${S.busy ? " disabled" : ""} title="Saves any changes, then opens the previous phage in the Phages tab's list (its order and filters). Keyboard: Ctrl + ←">◀ Previous phage</button><span class="pos" title="This phage's place in the Phages tab's list">${phagePos()}</span><button data-act="savenext"${S.busy ? " disabled" : ""} title="Saves any changes, then opens the next phage in the Phages tab's list (its order and filters). Keyboard: Ctrl + →">Next phage ▶</button></span>
         <button data-act="cancel"${S.busy ? " disabled" : ""} title="Leaves this digest without saving; anything changed since the last save is dropped">Cancel</button>
         ${!D.isNew && (S.role === "owner" || S.role === "editor" || (S.role === "student" && S.user && D.createdBy === S.user.id)) ? (D.delAsk ? `<span class="t-bad">Delete this digest and all its results?</span><button data-act="delyes"${S.busy ? " disabled" : ""}>Yes, delete</button><button data-act="delno">No</button>` : '<button data-act="del" title="Removes this digest, its results and its uploaded images. This cannot be undone.">Delete digest</button>') : ""}
         <span class="msg">${esc(S.busy || S.msg || (enz.length ? `${D.lanes.length} lane${D.lanes.length === 1 ? "" : "s"} · ${enz.length} enzyme${enz.length === 1 ? "" : "s"}${unset ? ` · ${unset} without a result` : ""}${!D.gelPath && !D.legacyGelUrl ? " · no gel image" : ""}${!D.date ? " · no date" : ""}${D.control !== "none" && !D.controlPath && !D.controlSame ? " · no control image" : ""}` : ""))}</span></div>
@@ -2000,7 +1996,7 @@
     if (t.dataset.act === "savenext") { saveAndStep(1); return; }
     if (t.dataset.act === "saveprev") { saveAndStep(-1); return; }
     if (t.dataset.act === "topo") { setTopology(!!t.dataset.circ); return; }
-    if (t.dataset.act === "cancel") { guardOff = true; S.D = null; S.msg = ""; location.hash = backHref(S.phage.phage_id); return; }   // Cancel is the answer, so no second question
+    if (t.dataset.act === "cancel") { guardOff = true; S.D = null; S.msg = ""; location.hash = backHref(); return; }   // Cancel is the answer, so no second question
     if (t.dataset.act === "del") { D.delAsk = true; render(); return; }
     if (t.dataset.act === "delno") { D.delAsk = false; render(); return; }
     if (t.dataset.act === "delyes") { deleteDigest(); return; }

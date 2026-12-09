@@ -81,38 +81,41 @@ test.describe("Phage page", () => {
     await page.waitForSelector("table.list tbody tr");
     await expect(page.locator('table.list tbody tr[data-pid="p11"]')).toHaveAttribute("data-go", "#/phage/p11/digest/new");       // no digest: a new one
     await expect(page.locator('table.list tbody tr[data-pid="p09"]')).toHaveAttribute("data-go", "#/phage/p09/digest/xp09");      // one digest: that one
-    await expect(page.locator('table.list tbody tr[data-pid="p08"]')).toHaveAttribute("data-go", "#/phage/p08");                 // several: the phage's page, to choose
+    await expect(page.locator('table.list tbody tr[data-pid="p08"]')).toHaveAttribute("data-go", "#/phage/p08/digest/xp08");     // several: the first; the rest are in the Digests section
     await page.locator('table.list tbody tr[data-pid="p11"] td').first().click();
     await page.waitForSelector(".savebar");
     await expect(page.locator(".imgblock label.btn", { hasText: "Add a digest image" })).toBeVisible();
     await expect(page.locator(".pnav a").first()).toHaveText("← All phages");
     await page.evaluate(() => { location.hash = "#/phage/p09/digest/xp09"; });
     await page.waitForSelector(".savebar");
-    await expect(page.locator(".dstrip")).toHaveCount(0);                                 // one image: no row of images to choose from
-    await expect(page.locator(".imgblock label.addmore")).toContainText("+ Add another digest image for this phage");
+    await expect(page.locator(".card .dstrip .dimg")).toHaveCount(1);                     // the Digests section, inside the frame
+    await expect(page.locator(".dstrip label.addmore")).toContainText("+ Add another digest image");
     await page.evaluate(() => { location.hash = "#/phage/p08/digest/xp08"; });
     await page.waitForSelector(".savebar");
-    await expect(page.locator(".pnav a").first()).toHaveAttribute("href", "#/phage/p08");
-    await expect(page.locator(".pnav a").first()).toContainText("all 2 digests");
+    await expect(page.locator(".pnav a").first()).toHaveText("← All phages");
+    await expect(page.locator(".dstrip .dimg")).toHaveCount(2);
+    await expect(page.locator('.dstrip a.dall')).toHaveAttribute("href", "#/phage/p08");
+    await page.click('.pnav [data-act="savenext"]');                                      // Next leaves the phage, not just the digest
+    await page.waitForFunction(() => !/p08/.test(location.hash));
   });
   test("more digest images can be added from the digest page, then filled in one by one", async ({ page }) => {
     await open(page, "#/phage/p09/digest/xp09");
     await page.waitForSelector(".savebar");
     const gel = path.join(__dirname, "fixtures", "gel.png");
-    await page.setInputFiles(".imgblock [data-replicate]", gel);
+    await page.setInputFiles(".dstrip [data-replicate]", gel);
     await expect(page.locator(".dstrip .dimg")).toHaveCount(2);
-    await page.setInputFiles(".imgblock [data-replicate]", gel);
+    await page.setInputFiles(".dstrip [data-replicate]", gel);
     await expect(page.locator(".dstrip .dimg")).toHaveCount(3);
     await expect(page).toHaveURL(/#\/phage\/p09\/digest\/xp09$/);                       // still on the first digest
     await expect(page.locator(".dstrip .dimg.on")).toHaveCount(1);
-    await expect(page.locator(".dstrip .dimg .todo")).toHaveCount(2);
+    await expect(page.locator(".dstrip .dimg", { hasText: "results to add" })).toHaveCount(2);
     expect(await page.evaluate(() => window.__DB__.restriction_digest_experiments.filter((x) => x.phage_id === "p09" && x.gel_image_path).length)).toBeGreaterThanOrEqual(2);
-    await page.locator(".dstrip .dimg .todo").first().click();                           // the second image, to enter its results
+    await page.locator(".dstrip .dimg", { hasText: "results to add" }).first().click();                           // the second image, to enter its results
     await page.waitForFunction(() => !/xp09$/.test(location.hash));
     await page.waitForSelector(".savebar");
     await expect(page.locator(".dstrip .dimg.on")).toContainText("results to add");
     await expect(page.locator(".gp.photo img, .gp.photo .zoomwrap").first()).toBeVisible();
-    await expect(page.locator('.dstrip a[href="#/phage/p09"]')).toHaveText("all on one page");
+    await expect(page.locator('.dstrip a[href="#/phage/p09"]')).toHaveText("Summary of all 3 digests");
   });
   test("Add digest result shows only once the phage has a digest image", async ({ page }) => {
     await open(page, "#/phage/p11");
@@ -150,7 +153,7 @@ test.describe("Digest page", () => {
     await page.evaluate(() => { location.hash = "#/phage/p08/digest/xp08"; });
     await page.waitForSelector("table.results");
     await expect(page.locator("[data-chk]")).toHaveCount(0);
-    await expect(page.locator('.savebar [data-act="savenext"]')).toHaveText("Next ▶");
+    await expect(page.locator('.savebar [data-act="savenext"]')).toHaveText("Next phage ▶");
     await page.locator("table.results td.un button", { hasText: "1 band" }).click();
     await page.click('[data-act="save"]');
     await expect(page.locator(".savebar .msg")).toContainText("Saved");
