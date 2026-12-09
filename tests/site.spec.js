@@ -541,11 +541,9 @@ test.describe("Digest page", () => {
     expect(text.trim().split("\r\n").length).toBe(n + 1);                         // the header and the rows left by the filter
     await page.click("button.misbtn");
     await page.evaluate(() => { location.hash = "#/phage/p08"; });
-    const strip = page.locator(".rstrip").first();
-    const enz = await db(page, `D.restriction_digest_experiments.find((e) => e.restriction_digest_experiment_id === "xp08").lane_layout.filter((t) => t !== "L" && t !== "U").length`);
-    await expect(strip.locator(".rs")).toHaveCount(enz);
-    await expect(strip.locator(".rs.diff")).toHaveCount(1);                           // outlined: the gel differs from the virtual digest
-    await expect(strip.locator(".rs.diff b")).toHaveText("✗");
+    await page.waitForSelector("table.dres");
+    await expect(page.locator(".rstrip")).toHaveCount(0);                              // the table above each gel already gives the results
+    await expect(page.locator(".rslegend")).toHaveCount(0);
   });
   test("Align to the gel photo: two clicks move and stretch the virtual gel", async ({ page }) => {
     await page.setViewportSize({ width: 1300, height: 1400 });

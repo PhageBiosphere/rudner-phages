@@ -1405,10 +1405,9 @@
           const pic = c.img ? (shownSrc(c.img).src ? `<a href="${esc(c.img)}" target="_blank" rel="noopener">${picture(c.img, "Restriction digest")}</a>` : picture(c.img, "Restriction digest")) : '<div class="empty">No digest image yet. Add one with the button above; results are recorded once the image is in.</div>';
           const x = c.exps.find((e) => (Array.isArray(e.lane_layout) ? e.lane_layout : []).some((t) => t !== "L" && t !== "U"));
           if (!x) return pic;
-          const v = savedVirtual(x), g = S.genome, strips = c.exps.map(resultStrip).filter(Boolean).join("");
+          const v = savedVirtual(x), g = S.genome;
           const side = v ? `<div class="gelscroll">${v}</div>` : `<div class="empty">${!g || g.loading ? "Reading the genome…" : g.error ? (seqState(p) === "unreadable" ? "A genome is on record but not uploaded where this site can read it, so no virtual digest can be drawn." : "No genome sequence yet, so no virtual digest.") : "No virtual digest."}</div>`;
-          return `<div class="two pgels"><div><b>Lab digest</b>${pic}</div><div><b>Virtual digest</b> <span class="sub">from the DNA sequence, same lane order${x.control_on_same_gel && !x.no_control && S.control && S.control.seq && v ? `, with the control lanes (${ctlTag()})` : ""}</span>${side}</div></div>
-            ${strips ? `${strips}<p class="tiny rslegend">✓ digests · ~ partial · ✗ does not digest · ? undetermined. A red outline marks a result that differs from the virtual digest.</p>` : ""}`;
+          return `<div class="two pgels"><div><b>Lab digest</b>${pic}</div><div><b>Virtual digest</b> <span class="sub">from the DNA sequence, same lane order${x.control_on_same_gel && !x.no_control && S.control && S.control.seq && v ? `, with the control lanes (${ctlTag()})` : ""}</span>${side}</div></div>`;
         })()}</div>`).join("");
   }
   // A replicate starts as a digest that holds only its gel image; the enzymes and results are added from its card.
