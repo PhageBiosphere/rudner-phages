@@ -96,7 +96,7 @@
     const [cat, enz, idx] = await Promise.all([
       sb.from("phage_catalog_public").select("phage_id,lab_phage_id,phage_name,host_genus,host_species,host_strain,phagesdb_cluster,phagesdb_subcluster,genome_length_bp,annotation_status,restriction_digest_image_url,virtual_digest_image_url,selected_assembly_id,phagesdb_fasta_url,phagesdb_conflict").order("phage_name").range(0, 4999),
       sb.from("restriction_enzymes").select("*").eq("active", true).order("enzyme_name"),
-      sb.from("restriction_digest_experiments").select("restriction_digest_experiment_id,phage_id,experiment_date,gel_image_path,gel_image_url,positive_control_passed,no_control,results_checked,lane_layout,redo_needed").range(0, 9999)
+      sb.from("restriction_digest_experiments").select("restriction_digest_experiment_id,phage_id,experiment_date,gel_image_path,gel_image_url,positive_control_passed,no_control,results_checked,lane_layout,redo_needed,created_at").order("created_at").range(0, 9999)
     ]);
     if (cat.error) throw cat.error;
     if (enz.error) throw enz.error;
@@ -1418,7 +1418,8 @@
   }
   // A replicate starts as a digest that holds only its gel image; the enzymes and results are added from its card.
   async function addReplicateImage(file) {
-    const id = uuid();
+    const id = uuid(), onDigest = route.name === "digest" && !!S.D;
+    if (onDigest && isDirty() && !(await save())) return;   // keep what was entered on this page
     S.busy = "Preparing the image…"; S.msg = ""; render();
     try {
       const r = await resizeImage(file), path = `${S.phage.phage_id}/${id}/gel-${Date.now()}.jpg`;
@@ -1427,8 +1428,10 @@
       if (up.error) throw up.error;
       const ins = await sb.from("restriction_digest_experiments").insert({ restriction_digest_experiment_id: id, phage_id: S.phage.phage_id, gel_image_path: path, experiment_date: fileDay(file), control_on_same_gel: true, ladder: DEFAULT_LADDER, lane_layout: [] });
       if (ins.error) throw ins.error;
-      await loadBase(); await loadPhage(S.phage.phage_id);
-      S.msg = `Digest image added.${pdfNote(r)} Use Add digest result on its card to record the enzymes and results.`;
+      await loadBase();
+      if (onDigest) { const ex = await sb.from("restriction_digest_experiments").select("*").eq("phage_id", S.phage.phage_id).order("experiment_date", { ascending: false }); if (!ex.error) S.digests = ex.data || []; }   // the page stays as it is; only the list of this phage's digests is read again
+      else await loadPhage(S.phage.phage_id);
+      S.msg = onDigest ? `Image ${digestsOf(S.phage.phage_id).findIndex((x) => x.restriction_digest_experiment_id === id) + 1} added.${pdfNote(r)} Click it at the top of the page to enter its results.` : `Digest image added.${pdfNote(r)} Use Add digest result on its card to record the enzymes and results.`;
     } catch (err) { S.msg = `Image not added: ${err.message || err}`; }
     S.busy = ""; render();
   }
@@ -1445,6 +1448,17 @@
   }
   // Phages of hosts other than Staphylococcus are usually listed on PhagesDB under their own name (accents dropped).
   const phagesdbUrl = (p) => { const n = String(p.phage_name || "").normalize("NFKD").replace(/[\u0300-\u036f]/g, "").trim(); return n && !/^staphylococcus/i.test(String(p.host_genus || "").trim()) ? `https://phagesdb.org/phages/${encodeURIComponent(n)}/` : ""; };
+  // The digest images of this phage, in the order they were added: one link each, and a button that adds another without leaving the page.
+  const digestsOf = (pid) => ((S.digestIndex && S.digestIndex.get(pid)) || []).slice().sort((x, y) => String(x.created_at || "").localeCompare(String(y.created_at || "")));   // in the order they were added, so a number never changes
+  function digestStrip() {
+    const p = S.phage, D = S.D, ds = digestsOf(p.phage_id);
+    if (!ds.length) return "";
+    const item = (x, i) => { const on = x.restriction_digest_experiment_id === D.id, lanes = (Array.isArray(x.lane_layout) ? x.lane_layout : []).some((t) => t !== "L" && t !== "U");
+      return `<a class="dimg${on ? " on" : ""}" href="#/phage/${p.phage_id}/digest/${x.restriction_digest_experiment_id}" title="${on ? "The digest image shown on this page" : "Open this digest image to enter or change its results"}">Image ${i + 1} <span>${esc(x.experiment_date || "no date")}</span>${x.results_checked ? ' <span class="ok">✓</span>' : lanes ? "" : ' <span class="todo">results to add</span>'}</a>`; };
+    return `<div class="dstrip"><b>Digest images for this phage:</b> ${ds.map(item).join("")}${D.isNew ? '<span class="dimg on">New image</span>' : ""}
+      ${D.isNew ? "" : `<label class="btn mini" title="A second gel for the same phage, for example a repeat of the digest. JPEG, PNG, TIFF or PDF. Changes on this page are saved first.">+ Add another digest image<input type="file" accept="image/*,application/pdf,.pdf,.tif,.tiff" data-replicate hidden></label>`}
+      ${ds.length > 1 ? `<a class="sub" href="#/phage/${p.phage_id}">all on one page</a>` : ""}</div>`;
+  }
   function viewPhage() {
     const p = S.phage, pdb = phagesdbUrl(p), prev = phageNeighbour(-1), next = phageNeighbour(1);
     const nb = (q, label, cls) => (q ? `<a class="btn mini ${cls}" href="${phageHref(q.phage_id)}" title="${esc(q.phage_name)} (ID ${esc(labId(q))}), in the order and with the filters of the Phages tab. Keyboard: Ctrl + ${cls === "pprev" ? "←" : "→"}">${label}</a>` : `<span class="btn mini off ${cls}">${label}</span>`);
@@ -1737,7 +1751,8 @@
         ${!D.isNew && (S.role === "owner" || S.role === "editor" || (S.role === "student" && S.user && D.createdBy === S.user.id)) ? (D.delAsk ? `<span class="t-bad">Delete this digest and all its results?</span><button data-act="delyes"${S.busy ? " disabled" : ""}>Yes, delete</button><button data-act="delno">No</button>` : '<button data-act="del" title="Removes this digest, its results and its uploaded images. This cannot be undone.">Delete digest</button>') : ""}
         <span class="msg">${esc(S.busy || S.msg || (enz.length ? `${D.lanes.length} lane${D.lanes.length === 1 ? "" : "s"} · ${enz.length} enzyme${enz.length === 1 ? "" : "s"}${unset ? ` · ${unset} without a result` : ""}${!D.gelPath && !D.legacyGelUrl ? " · no gel image" : ""}${!D.date ? " · no date" : ""}${D.control !== "none" && !D.controlPath && !D.controlSame ? " · no control image" : ""}` : ""))}</span></div>
       </div>`;
-    return `<p class="pnav"><a href="${back}">${backLabel}</a> ${stepper}${D.isNew ? "" : ` <a class="btn mini" href="#/phage/${p.phage_id}/digest/new" title="A second gel for the same phage, for example a repeat of the digest">+ another digest for this phage</a>`}</p>
+    return `<p class="pnav"><a href="${back}">${backLabel}</a> ${stepper}</p>
+      ${digestStrip()}
       <div class="card"><h2>${D.isNew ? "New digest" : "Digest"} · ${pdb ? `<a href="${esc(pdb)}" target="_blank" rel="noopener" title="Open ${esc(p.phage_name)} on PhagesDB">${esc(p.phage_name)}</a>` : esc(p.phage_name)} <span class="sub">ID ${esc(labId(p))}${p.host_genus ? ` · <i>${esc(p.host_genus)}</i>` : ""}${S.phageYear ? ` · ${S.phageYear}` : ""}</span> <span class="sub prog" title="Digests whose results have been checked against the gel, out of all digests in the database">${(() => { const a = [...S.digestIndex.values()].flat(); return a.length ? `· ${a.filter((x) => x.results_checked).length} of ${a.length} digests checked` : ""; })()}</span></h2>
       ${genomeBox()}
       <h4 class="step"><span class="stepn">1</span> Digest image and control</h4>
