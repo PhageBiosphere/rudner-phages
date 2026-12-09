@@ -67,7 +67,7 @@ test.describe("Phage page", () => {
     await expect(page.locator(".psum")).toContainText("G/C");
     const card = page.locator(".imgbox").first();
     await expect(card).toContainText("Digest image 1");
-    await expect(card.locator("table.dres tbody tr td").first().locator("a.btn")).toHaveText("Edit");
+    await expect(card.locator("table.dres tbody tr td").first().locator("a.btn")).toHaveText("Edit digest");
     await card.locator("table.dres a.btn").click();
     await expect(page).toHaveURL(/#\/phage\/p01\/digest\/xp01$/);
   });
@@ -81,7 +81,7 @@ test.describe("Phage page", () => {
     await page.waitForSelector("table.list tbody tr");
     await expect(page.locator('table.list tbody tr[data-pid="p11"]')).toHaveAttribute("data-go", "#/phage/p11/digest/new");       // no digest: a new one
     await expect(page.locator('table.list tbody tr[data-pid="p09"]')).toHaveAttribute("data-go", "#/phage/p09/digest/xp09");      // one digest: that one
-    await expect(page.locator('table.list tbody tr[data-pid="p08"]')).toHaveAttribute("data-go", "#/phage/p08/digest/xp08");     // several: the first; the rest are in the Digests section
+    await expect(page.locator('table.list tbody tr[data-pid="p08"]')).toHaveAttribute("data-go", "#/phage/p08");                 // several: the phage's page, with a summary and every digest
     await page.locator('table.list tbody tr[data-pid="p11"] td').first().click();
     await page.waitForSelector(".savebar");
     await expect(page.locator(".imgblock label.btn", { hasText: "Add a digest image" })).toBeVisible();
@@ -92,7 +92,8 @@ test.describe("Phage page", () => {
     await expect(page.locator(".dstrip label.addmore")).toContainText("+ Add another digest image");
     await page.evaluate(() => { location.hash = "#/phage/p08/digest/xp08"; });
     await page.waitForSelector(".savebar");
-    await expect(page.locator(".pnav a").first()).toHaveText("← All phages");
+    await expect(page.locator(".pnav a").first()).toHaveAttribute("href", "#/phage/p08");
+    await expect(page.locator(".pnav a").first()).toContainText("summary of all 2 digests");
     await expect(page.locator(".dstrip .dimg")).toHaveCount(2);
     await expect(page.locator('.dstrip a.dall')).toHaveAttribute("href", "#/phage/p08");
     await page.click('.pnav [data-act="savenext"]');                                      // Next leaves the phage, not just the digest

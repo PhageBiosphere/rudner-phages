@@ -74,9 +74,9 @@
   // Images already recorded for the phage itself (for most phages these are the PhagesDB digest pictures).
   const srcName = (u) => (/phagesdb\.org/i.test(u || "") ? "PhagesDB" : "the phage record");
   // Where a phage opens: straight on its digest (a new one when it has none); its own page only when there are several digests to choose from.
-  // A phage opens on a digest page: a new one when it has none, else its first digest. Its other digests are one click away in the page's Digests section.
-  const phageHref = (pid) => { const d = ((S.digestIndex && S.digestIndex.get(pid)) || []).slice().sort((x, y) => String(x.created_at || "9999").localeCompare(String(y.created_at || "9999"))); return d.length ? `#/phage/${pid}/digest/${d[0].restriction_digest_experiment_id}` : `#/phage/${pid}/digest/new`; };
-  const backHref = () => "#/";
+  // A phage with no digest opens on a new digest page, one with a single digest on that digest, and one with several on its own page: a summary and every digest, each with its Edit button.
+  const phageHref = (pid) => { const d = (S.digestIndex && S.digestIndex.get(pid)) || []; return d.length === 0 ? `#/phage/${pid}/digest/new` : d.length === 1 ? `#/phage/${pid}/digest/${d[0].restriction_digest_experiment_id}` : `#/phage/${pid}`; };
+  const backHref = (pid) => (((S.digestIndex && S.digestIndex.get(pid)) || []).length > 1 ? `#/phage/${pid}` : "#/");   // from a digest: the phage's page when it has several digests, else the list
   const differs = (observed, virtual) => !!(observed && virtual && observed !== "Uninterpretable" && observed !== virtual);   // the gel does not show what the sequence predicts
   const phageGel = () => (S.phage && S.phage.restriction_digest_image_url) || "";
   // The virtual digest is always drawn from the DNA sequence so every phage looks the same; PhagesDB virtual images are not used.
@@ -1397,7 +1397,7 @@
       const lanes = (Array.isArray(x.lane_layout) ? x.lane_layout : []).map((t) => (t === "L" ? "ladder" : t === "U" ? "uncut" : enzyme(t).enzyme_name || "?"));
       const started = lanes.some((t) => t !== "ladder" && t !== "uncut") || rs.length > 0;
       const blk = rs.filter((r) => r.observed_result === "No digestion" && virtOf(r) !== "No digestion").map((r) => enzyme(r.restriction_enzyme_id).enzyme_name);
-      return `<tr><td><a class="btn${started ? "" : " primary"}" href="#/phage/${p.phage_id}/digest/${x.restriction_digest_experiment_id}">${started ? "Edit" : "Add digest result"}</a></td><td>${esc(x.experiment_date || "no date")}</td><td>${esc(lanes.join(" · ") || rs.map((r) => enzyme(r.restriction_enzyme_id).enzyme_name).join(" · "))}</td><td>${st.planned ? yes : no}</td><td>${st.lab ? yes : no}</td><td>${st.compared ? yes : no}</td><td>${blk.length ? chip(blk.join(", "), x.positive_control_passed === true ? "bad" : "warn") + (x.positive_control_passed === true ? "" : ` <span class="sub">${x.no_control ? "no control" : "control not passed"}</span>`) : ""}</td><td>${x.results_checked ? chip("checked", "ok") : chip("to check", "mute")}${x.redo_needed ? " " + chip("redo", "bad") : ""}</td></tr>`;
+      return `<tr><td><a class="btn${started ? "" : " primary"}" href="#/phage/${p.phage_id}/digest/${x.restriction_digest_experiment_id}">${started ? "Edit digest" : "Add digest result"}</a></td><td>${esc(x.experiment_date || "no date")}</td><td>${esc(lanes.join(" · ") || rs.map((r) => enzyme(r.restriction_enzyme_id).enzyme_name).join(" · "))}</td><td>${st.planned ? yes : no}</td><td>${st.lab ? yes : no}</td><td>${st.compared ? yes : no}</td><td>${blk.length ? chip(blk.join(", "), x.positive_control_passed === true ? "bad" : "warn") + (x.positive_control_passed === true ? "" : ` <span class="sub">${x.no_control ? "no control" : "control not passed"}</span>`) : ""}</td><td>${x.results_checked ? chip("checked", "ok") : chip("to check", "mute")}${x.redo_needed ? " " + chip("redo", "bad") : ""}</td></tr>`;
     };
     return cards.map((c, i) => `<div class="imgbox"><div class="row"><b>Digest image ${i + 1}</b> <span class="sub">${esc(c.title)}</span></div>
         ${c.exps.length ? `<div class="tablescroll"><table class="list dres"><thead><tr><th></th><th>Date</th><th>Lanes</th><th>Plan</th><th>Lab gel</th><th>Compared</th><th>Blocked</th><th>Checked</th></tr></thead><tbody>${c.exps.map(line).join("")}</tbody></table></div>` : c.canAdd && c.img ? `<div class="row res"><a class="btn primary" href="#/phage/${p.phage_id}/digest/new">Add digest result</a><span class="sub">No digest results recorded for this image yet.</span></div>` : ""}
@@ -1729,7 +1729,7 @@
     const tab = (t, label, mark) => `<button class="tab ${S.tab === t ? "on" : ""}" data-tab="${t}">${label}${mark ? ` <span class="sub">${mark}</span>` : ""}</button>`;
     const pdb = phagesdbUrl(p);
     const stepper = `<span class="stepper"><button data-act="saveprev"${S.busy ? " disabled" : ""} title="Saves any changes, then opens the previous phage in the Phages tab's list. Keyboard: Ctrl + ←">◀ Previous phage</button><span class="pos" title="This phage's place in the Phages tab's list">${phagePos()}</span><button data-act="savenext"${S.busy ? " disabled" : ""} title="Saves any changes, then opens the next phage in the Phages tab's list. Keyboard: Ctrl + →">Next phage ▶</button></span>`;
-    const back = "#/", backLabel = "← All phages";
+    const nd = (S.digestIndex.get(p.phage_id) || []).length, back = backHref(p.phage_id), backLabel = back === "#/" ? "← All phages" : `← ${esc(p.phage_name)}: summary of all ${nd} digests`;
     if (ctl) return `<p><a href="${back}">${backLabel}</a></p>
       <div class="card"><h2>${D.isNew ? "New digest" : "Digest"} · ${pdb ? `<a href="${esc(pdb)}" target="_blank" rel="noopener" title="Open ${esc(p.phage_name)} on PhagesDB">${esc(p.phage_name)}</a>` : esc(p.phage_name)} <span class="sub">ID ${esc(labId(p))}${p.host_genus ? ` · <i>${esc(p.host_genus)}</i>` : ""}${S.phageYear ? ` · ${S.phageYear}` : ""}</span> <span class="sub prog" title="Digests whose results have been checked against the gel, out of all digests in the database">${(() => { const a = [...S.digestIndex.values()].flat(); return a.length ? `· ${a.filter((x) => x.results_checked).length} of ${a.length} digests checked` : ""; })()}</span></h2>
       ${genomeBox()}
@@ -1997,7 +1997,7 @@
     if (t.dataset.act === "savenext") { saveAndStep(1); return; }
     if (t.dataset.act === "saveprev") { saveAndStep(-1); return; }
     if (t.dataset.act === "topo") { setTopology(!!t.dataset.circ); return; }
-    if (t.dataset.act === "cancel") { guardOff = true; S.D = null; S.msg = ""; location.hash = backHref(); return; }   // Cancel is the answer, so no second question
+    if (t.dataset.act === "cancel") { guardOff = true; S.D = null; S.msg = ""; location.hash = backHref(S.phage.phage_id); return; }   // Cancel is the answer, so no second question
     if (t.dataset.act === "del") { D.delAsk = true; render(); return; }
     if (t.dataset.act === "delno") { D.delAsk = false; render(); return; }
     if (t.dataset.act === "delyes") { deleteDigest(); return; }
