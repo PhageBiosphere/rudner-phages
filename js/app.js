@@ -395,6 +395,7 @@
     if (!name) { S.msg = "Type a name for the preset first, for example High GC."; render(); return; }
     if (!D.lanes.some((L) => !L.sp)) { S.msg = "Choose at least one enzyme before saving a preset."; render(); return; }
     const same = S.presets.find((x) => x.preset_name.trim().toLowerCase() === name.toLowerCase());
+    if (same && S.role !== "owner") { S.msg = `A preset named "${same.preset_name}" already exists. Choose another name.`; render(); return; }
     S.busy = "Saving the preset…"; render();
     const r = same
       ? await sb.from("restriction_enzyme_presets").update({ lane_layout: layoutOf(D.lanes) }).eq("restriction_enzyme_preset_id", same.restriction_enzyme_preset_id)
@@ -1573,8 +1574,11 @@
     };
     const presets = `<div class="presets"><div class="pintro"><b>Preset lists</b></div>
       ${S.presets.length ? `<div class="pcards">${S.presets.map(pcard).join("")}</div>` : '<p class="sub" style="margin:0">None saved yet. Preset lists are made on the <a href="#/enzymes">Enzyme details</a> page.</p>'}</div>`;
+    // A list put together here that matches no preset can be kept as one, to use on other phages.
+    const nEnz = D.lanes.filter((L) => !L.sp).length, isPreset = S.presets.some((P) => tok(P).join("|") === now);
+    const saveAs = nEnz && !isPreset ? `<div class="row psave"><b>Save this enzyme list as a preset</b><input type="text" data-presetname maxlength="60" value="${esc(D.presetName || "")}" placeholder="name, for example 2026 Gordonia" title="The ${nEnz} enzyme${nEnz === 1 ? "" : "s"} and the lane order chosen for this digest"><button data-act="presetsave"${S.busy ? " disabled" : ""}>Save preset</button><span class="sub">It can then be used on any phage. Its host and year are set on the <a href="#/enzymes">Enzyme details</a> page.</span></div>` : "";
     return `${presets}${order}<details class="sec oenz" data-sec="oenz"${S.open.oenz ? " open" : ""}><summary><b>Other enzymes</b> <span class="sub">add or remove single enzymes, the ladder and the uncut lane · ${D.lanes.length} lane${D.lanes.length === 1 ? "" : "s"} chosen</span></summary><div class="picks">${box('data-sp="ladder"', D.lanes.some((L) => L.sp === "ladder"), "<b>Ladder</b>", "A ladder lane; it goes in lane 1")}${box('data-sp="uncut"', D.lanes.some((L) => L.sp === "uncut"), "<b>Uncut</b>", "A lane of uncut DNA")}${enz}</div><div class="row"><button class="mini" data-add="ladder" title="Add another ladder lane at the end of the gel">+ another ladder lane</button></div></details>
-      <p class="tiny">^ marks where the enzyme cuts${g ? "; the number in brackets is how many times it cuts this genome" : ""}. <a href="#/enzymes" target="_blank" rel="noopener">Enzyme details</a></p>`;
+      <p class="tiny">^ marks where the enzyme cuts${g ? "; the number in brackets is how many times it cuts this genome" : ""}. <a href="#/enzymes" target="_blank" rel="noopener">Enzyme details</a></p>${saveAs}`;
   }
   // Why an uncut lane shows more than one band (saved as uncut_lane_reason).
   const UNCUT_WHY = [["two_phages", "Two phages", "More than one phage in the sample: each genome runs as its own band"], ["nicked", "Nicked DNA", "A nick in the DNA backbone broke the genome into pieces"], ["digested", "Digested", "The DNA was already cut or degraded before the digest (a nuclease, or contamination)"], ["other", "Other", "Another reason: describe it in the note"], ["unknown", "Not sure", "The reason is not known yet"]];
@@ -2122,6 +2126,7 @@
     else if (ev.target.dataset && ev.target.dataset.f && S.D) S.D[ev.target.dataset.f] = ev.target.value;
   });
   document.addEventListener("toggle", (ev) => { const k = ev.target.dataset && ev.target.dataset.sec; if (k) S.open[k] = ev.target.open; }, true);
+  document.addEventListener("input", (ev) => { const t = ev.target; if (S.D && t.dataset && t.dataset.presetname !== undefined) S.D.presetName = t.value; });   // kept while the page redraws
   document.addEventListener("input", (ev) => { const t = ev.target; if (S.pe && t.dataset && t.dataset.pename !== undefined) S.pe.name = t.value; if (S.pe && t.dataset && t.dataset.peyear !== undefined) S.pe.year = Number(t.value) || null; if (S.ze && t.dataset && t.dataset.zef) S.ze[t.dataset.zef] = t.value; });
   document.addEventListener("submit", (ev) => {
     if (ev.target.id !== "enzadd") return;

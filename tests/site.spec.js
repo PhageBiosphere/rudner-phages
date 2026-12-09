@@ -120,6 +120,21 @@ test.describe("Phage page", () => {
     await page.waitForFunction(() => /xp09$/.test(location.hash));
     await expect(page.locator('.dstrip a.dall')).toHaveText("Summary of all 3 digests");
   });
+  test("an enzyme list put together on the digest page can be saved as a preset", async ({ page }) => {
+    await open(page, "#/phage/p09/digest/xp09");
+    await page.waitForSelector(".savebar");
+    await page.evaluate(() => { document.querySelector('details[data-sec="enz"]').open = true; document.querySelector('details[data-sec="oenz"]').open = true; });
+    const before = await page.evaluate(() => window.__DB__.restriction_enzyme_presets.length);
+    const on = page.locator("[data-pick]:checked:not(:disabled)").first();
+    if (await page.locator(".psave").count() === 0) await on.dispatchEvent("click");      // change the list so it matches no preset
+    await expect(page.locator(".psave")).toBeVisible();
+    await page.fill("[data-presetname]", "My test list");
+    await page.click('[data-act="presetsave"]');
+    await expect(page.locator(".savebar .msg")).toContainText('Preset "My test list" saved');
+    expect(await page.evaluate(() => window.__DB__.restriction_enzyme_presets.length)).toBe(before + 1);
+    await expect(page.locator(".pcard", { hasText: "My test list" })).toContainText("in use");
+    await expect(page.locator(".psave")).toHaveCount(0);                                  // the list is now a preset
+  });
   test("Add digest result shows only once the phage has a digest image", async ({ page }) => {
     await open(page, "#/phage/p11");
     await expect(page.locator(".imgbox")).toContainText("No digest image yet");
