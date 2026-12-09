@@ -337,7 +337,7 @@
     S.cur = D.lanes.findIndex((L) => !L.sp && !L.observed); if (S.cur < 0) S.cur = D.lanes.findIndex((L) => !L.sp);
     if (S.zoomFor !== D.id) { S.zoom = { k: 1, x: 0, y: 0 }; S.zoomFor = D.id; }
     S.align = null;
-    S.D = D; S.msg = "";
+    S.D = D; if (S.keepMsg) S.keepMsg = false; else S.msg = "";
     S.open = { enz: null, gel: null, ctl: null }; S.tab = "digest";
   }
   function addLane(kind) {
@@ -1425,7 +1425,9 @@
       await loadBase();
       if (onDigest) { const ex = await sb.from("restriction_digest_experiments").select("*").eq("phage_id", S.phage.phage_id).order("experiment_date", { ascending: false }); if (!ex.error) S.digests = ex.data || []; }   // the page stays as it is; only the list of this phage's digests is read again
       else await loadPhage(S.phage.phage_id);
-      S.msg = onDigest ? `Digest ${digestsOf(S.phage.phage_id).findIndex((x) => x.restriction_digest_experiment_id === id) + 1} added.${pdfNote(r)} Click it in the Digests section to enter its results.` : `Digest image added.${pdfNote(r)} Use Add digest result on its card to record the enzymes and results.`;
+      const n = digestsOf(S.phage.phage_id).findIndex((x) => x.restriction_digest_experiment_id === id) + 1;
+      S.msg = onDigest ? `Digest ${n} added and opened.${pdfNote(r)} Enter its results below.` : `Digest image added.${pdfNote(r)} Use Add digest result on its card to record the enzymes and results.`;
+      if (onDigest) { S.busy = ""; S.keepMsg = true; location.hash = `#/phage/${S.phage.phage_id}/digest/${id}`; return; }   // the new digest is the one to work on
     } catch (err) { S.msg = `Image not added: ${err.message || err}`; }
     S.busy = ""; render();
   }
