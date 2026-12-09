@@ -1703,7 +1703,7 @@
           <p class="tiny"><a href="${esc(k.img)}" target="_blank" rel="noopener">${needsConvert(k.img) ? `Open the original ${kindOf(k.img)}` : "Open the image"}</a>${D.gelOriginal ? ` · <a href="${esc(D.gelOriginal)}" target="_blank" rel="noopener">full-size original</a>` : ""}</p>` : '<div class="empty">No digest image yet. Use <b>Add a digest image</b> in step 1.</div>'}</div>
         ${sep ? `<div class="gp photo ctlphoto"><div class="gph"><b>Control image</b></div>${cimg ? `<div class="zoomwrap">${picture(cimg, "Control image", "big", ' draggable="false"')}</div><p class="tiny"><a href="${esc(cimg)}" target="_blank" rel="noopener">Open the image</a></p>` : '<div class="empty">No control image yet. Use <b>Add the control image</b> in step 1.</div>'}</div>` : ""}
         ${D.shows.lab_virtual ? "" : `<div class="gp virt"><div class="gph"><b>Virtual lab digest</b> <span class="sub">${esc(k.dnaName)}</span></div><div id="vgel">${k.seq ? virtualGel("digest", rowGel()) : `<div class="empty">${esc(noSeq)}</div>`}</div></div>`}
-        ${none || D.shows.control_virtual ? "" : `<div class="gp virt cvirt"><div class="gph"><b>Virtual control digest</b> <span class="sub">${esc(K("control").dnaName)}</span></div><div id="vgelc">${S.control && S.control.seq ? virtualGel("control", Object.assign({ scale: false }, rowGel())) : `<div class="empty">${esc((S.control && S.control.error) || "Loading the control sequence…")}</div>`}</div></div>`}
+        ${none || D.shows.control_virtual ? "" : `<div class="gp virt cvirt"><div class="gph"><b>Virtual control digest</b> <span class="sub">${esc(K("control").dnaName)}</span></div><div id="vgelc">${S.control && S.control.seq ? virtualGel("control", rowGel()) : `<div class="empty">${esc((S.control && S.control.error) || "Loading the control sequence…")}</div>`}</div></div>`}
       </div>
       <div class="row tools">
         <label class="check"><input type="checkbox" data-guide${S.guide.on ? " checked" : ""}>guide line</label>
@@ -2100,7 +2100,7 @@
     const o = t.parentElement.querySelector("output"); if (o) o.textContent = t.dataset.gelnum === "run" ? `${t.value}%` : `${t.value}px`;
     const row = !!document.querySelector(".gels.fourup");
     const v = document.getElementById("vgel"); if (v && K(S.tab).seq) v.innerHTML = virtualGel(S.tab, row ? rowGel() : null);
-    const vc = document.getElementById("vgelc"); if (vc && S.control && S.control.seq) vc.innerHTML = virtualGel("control", Object.assign({ scale: false }, rowGel()));
+    const vc = document.getElementById("vgelc"); if (vc && S.control && S.control.seq) vc.innerHTML = virtualGel("control", rowGel());
   });
   // The guide line is dragged directly; its position is kept when the page redraws.
   document.addEventListener("pointerdown", (ev) => {
