@@ -135,6 +135,19 @@ test.describe("Phage page", () => {
     await expect(page.locator(".pcard", { hasText: "My test list" })).toContainText("in use");
     await expect(page.locator(".psave")).toHaveCount(0);                                  // the list is now a preset
   });
+  test("a draft genome with no length on the phage record shows its longest contig, marked draft", async ({ page }) => {
+    await open(page, "#/");
+    await page.addInitScript(() => {                                                  // p10: a draft stored by the tracker, no length on the record
+      Object.assign(window.__DB__.phage_catalog_public[10], { genome_length_bp: null, selected_assembly_id: "asm10" });
+      window.__DB__.phage_workflow_status_public.push({ phage_id: "p10", selected_assembly_id: "asm10", longest_contig_length_bp: 23376, number_of_contigs: 9 });
+      window.__FILES__.set("genome-fasta/assemblies/asm10.fasta", ">asm10\nACGT\n");
+    });
+    await page.reload();
+    const row = page.locator('tr[data-pid="p10"]');
+    await expect(row).toContainText("23,376");
+    await expect(row).toContainText("draft");
+    await expect(row).not.toContainText("uploaded");
+  });
   test("Add digest result shows only once the phage has a digest image", async ({ page }) => {
     await open(page, "#/phage/p11");
     await expect(page.locator(".imgbox")).toContainText("No digest image yet");
